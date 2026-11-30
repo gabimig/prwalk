@@ -4,7 +4,7 @@
 
 Reading a big diff cold is slow. A five-minute call with the author is fast: they tell you what the change is for, show you the three places that matter, and answer your questions as you go. PRWalk gives you that call with your agent as the author.
 
-![PRWalk playing a walkthrough: the summary, the code that matters highlighted while it is explained, and an answer to a question](docs/media/demo.gif)
+![PRWalk playing a walkthrough: the summary card lights each zone in the file tree while it is named, then the code that matters is highlighted as the current file moves in the tree, and a question is answered with the code behind it](docs/media/demo.gif)
 
 Ask your agent for a walkthrough and a page opens next to your chat. A voice explains the change while the code it is talking about lights up and the rest fades back. Pause whenever you like and ask a question in the chat: the agent answers out loud, shows you the code behind its answer, and the walkthrough picks up where you left it.
 

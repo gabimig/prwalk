@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "lang": "en",
+  "level": "key-files",
+  "steps": [
+    {
+      "id": "overview",
+      "title": "Summary",
+      "card": {
+        "heading": "What this PR does",
+        "lead": "Limits failed login attempts per email.",
+        "items": [
+          { "title": "src/auth", "text": "A new limiter, and the login that uses it.", "path": "src/auth" },
+          { "title": "src/config/auth.ts", "text": "Two new settings.", "path": "src/config/auth.ts" },
+          { "title": "test/auth", "text": "Unit tests of the limiter.", "path": "test/auth" }
+        ]
+      },
+      "say": [
+        "This PR limits failed logins per email.",
+        { "text": "The logic lives in the auth folder.", "path": "src/auth" },
+        { "text": "The config gets two new settings.", "path": "src/config/auth.ts" },
+        { "text": "And the tests cover the limiter.", "path": "test/auth" }
+      ]
+    },
+    {
+      "id": "limiter",
+      "title": "rateLimiter",
+      "note": "The core",
+      "focus": { "file": "src/auth/rateLimiter.ts", "lines": [12, 18] },
+      "say": [
+        "Each failure bumps a counter.",
+        { "text": "Only the first one sets the expiry.", "lines": [15, 17] }
+      ]
+    },
+    {
+      "id": "controller",
+      "title": "loginController",
+      "note": "Where it applies",
+      "focus": { "file": "src/auth/loginController.ts", "lines": [15, 17] },
+      "say": [
+        "The login checks the limit first.",
+        "A blocked email gets a 429."
+      ]
+    },
+    {
+      "id": "tests",
+      "title": "Tests",
+      "card": {
+        "heading": "Tests",
+        "lead": "test/auth/rateLimiter.test.ts · 4 new cases",
+        "items": [
+          { "title": "Covered", "text": "Blocking, the window expiring, the reset." },
+          { "title": "Not covered", "text": "No controller test checks the 429." }
+        ]
+      },
+      "say": ["Four unit tests cover the limiter."]
+    }
+  ]
+}
