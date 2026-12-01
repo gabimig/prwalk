@@ -11,7 +11,7 @@
     --accent: #0969da; --accent-soft: #ddf4ff;
     --add-bg: #e6ffec; --add-num: #ccffd8; --add-fg: #1a7f37;
     --del-bg: #ffebe9; --del-num: #ffd7d5; --del-fg: #cf222e;
-    --focus: #bf8700; --focus-bg: rgba(255, 212, 0, .16);
+    --focus: var(--accent);
     --shadow: 0 8px 24px rgba(31, 35, 40, .12);
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
@@ -23,7 +23,6 @@
       --accent: #58a6ff; --accent-soft: #10263f;
       --add-bg: #12261e; --add-num: #1a4428; --add-fg: #56d364;
       --del-bg: #2a1518; --del-num: #542426; --del-fg: #f85149;
-      --focus: #e3b341; --focus-bg: rgba(227, 179, 65, .14);
       --shadow: 0 8px 24px rgba(0, 0, 0, .5);
     }
   }
@@ -79,7 +78,6 @@
   .diff tr.del { background: var(--del-bg); } .diff tr.del .n { background: var(--del-num); } .diff tr.del .s { color: var(--del-fg); }
   .diff.focused tr:not(.hl) { opacity: .32; }
   .diff tr.hl td:first-child { box-shadow: inset 3px 0 0 var(--focus); }
-  .diff tr.hl td.c { background-image: linear-gradient(var(--focus-bg), var(--focus-bg)); }
   .diff tr.hl-first td { border-top: 1px solid var(--focus); }
   .diff tr.hl-last td { border-bottom: 1px solid var(--focus); }
 
