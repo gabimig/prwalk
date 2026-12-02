@@ -1,7 +1,7 @@
 // Packs prwalk, installs the tarball the way the README tells a user to (`npm install -g`, here
 // under a temporary prefix) and runs the installed binary from outside the repository, following
 // the README: version, skill, voices, the quick start with the example that ships in the
-// package, and prwalk update --check. Nothing asks GitHub for the latest version. Run it with `pnpm test:pack`, which builds first.
+// package (opened and listed), and prwalk update --check. Nothing asks GitHub for the latest version. Run it with `pnpm test:pack`, which builds first.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -94,6 +94,10 @@ try {
   try {
     const page = await fetch(url);
     check(page.status === 200, `the installed daemon serves the viewer with ${page.status}`);
+    check(
+      prwalk('list').startsWith(`example  patch "example.diff"  no script, 0 viewers  ${url}`),
+      'prwalk list does not list the walkthrough just opened',
+    );
     prwalk('play', example('example-script.json'));
   } finally {
     prwalk('stop');

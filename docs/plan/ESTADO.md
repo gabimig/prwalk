@@ -2,6 +2,11 @@
 
 Bitácora del proyecto, lo más reciente arriba.
 
+## 02/12/2026 · Tarea 14: varios recorridos a la vez
+
+- **Hecho en la rama `feat/14-several-walkthroughs`:** el demonio guarda hasta ocho recorridos, cada uno en `/w/<id>` con su guion, su posición, su historial y sus eventos (`src/server/walkthrough.ts`). El identificador sale del origen (`pr-482`, la rama, el nombre del parche) y abrir otra vez el mismo origen es el mismo recorrido. La CLI nunca adivina: `--session <id>` o `PRWALK_SESSION`, o el único abierto; con varios falla y los lista. Comandos nuevos `prwalk list` y `prwalk close`. El visor enseña la lista en `/` y, con más de uno abierto, enlaza a los otros desde la cabecera. Versión 0.3.0.
+- **Siguiente paso:** revisar la PR; la etiqueta y la publicación las hace la sesión coordinadora.
+
 ## 27/11/2026 · Tareas 10 y 11
 
 - **Tarea 10:** [#2](https://github.com/gabimig/prwalk/pull/2), mergeada y publicada como 0.1.1. Las preferencias del usuario viven en `<PRWALK_HOME>/preferences.md`; `prwalk skill` imprime la guía y detrás las preferencias, y `prwalk preferences` las enseña, da su ruta o las restablece.

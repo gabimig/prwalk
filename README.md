@@ -15,6 +15,7 @@ Ask your agent for a walkthrough and a page opens next to your chat. A voice exp
 - **You stay in control.** Play, pause, step back, jump to any step, replay the last one. Space, ← and → do the same.
 - **Interrupt like on a real call.** "Why not a transaction here?", "skip the tests", "go deeper from now on": say it in your agent's chat and the walkthrough adapts.
 - **As long as you want it.** A two-minute overview, the key files, or every hunk.
+- **Several PRs at once.** Each walkthrough in its own tab, and you come back to each one where you left it.
 - **It adapts to you.** It starts with the overview and goes into detail where you ask. Your preferences live in a file that you or your agent edit.
 - **In your language.** The narration follows the language you speak to your agent.
 - **A voice you can stand.** It starts with your browser's voices, installs a natural-sounding local one with one command, or uses any engine you plug in.
