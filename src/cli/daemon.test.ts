@@ -284,6 +284,9 @@ describe('prwalk with several walkthroughs', processTests, () => {
     expect(JSON.parse(prwalk(['list', '--json'], { home }).stdout)).toMatchObject({
       walkthroughs: [{ id: 'example', url: `${url}/w/example` }],
     });
+    // The daemon stays up with none open.
+    prwalk(['close', '--session', 'example'], { home });
+    expect(prwalk(['list'], { home }).stdout).toBe('No walkthrough is open.\n');
   });
 
   it('asks which walkthrough when several are open, and acts on the one named', () => {
