@@ -28,11 +28,11 @@ export const sessionInputSchema = z.strictObject({
 
 export type SessionInput = z.infer<typeof sessionInputSchema>;
 
-/** What the daemon answers on `GET /api/session`. */
+/** What the daemon answers on `GET /api/w/<id>/session`. */
 export type SessionView = { meta: SessionMeta; index: DiffIndex };
 
 /**
- * `GET /api/session` also says how many viewers are connected and, only while a script is
+ * `GET /api/w/<id>/session` also says how many viewers are connected and, only while a script is
  * loaded, the last playback position the active viewer reported and the answer it is saying.
  */
 export type SessionReply = SessionView & {
@@ -40,6 +40,13 @@ export type SessionReply = SessionView & {
   playback?: PlaybackState;
   aside?: AsideReport | null;
 };
+
+/** `PR #482 "Title"`, `patch "name"` or `local changes on <branch> (base <base>)`. */
+export function describeSource(meta: SessionMeta): string {
+  if (meta.kind === 'github') return `PR #${meta.number} ${JSON.stringify(meta.title)}`;
+  if (meta.kind === 'patch') return `patch ${JSON.stringify(meta.title)}`;
+  return `local changes on ${meta.headRef} (base ${meta.baseRef})`;
+}
 
 /** A walkthrough's id: what its URL (`/w/<id>`) and `--session <id>` name. */
 export const WALKTHROUGH_ID = /^[a-z0-9-]{1,40}$/;

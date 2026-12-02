@@ -2,11 +2,16 @@ import { z } from 'zod';
 import type { PlaybackEvent } from './events.js';
 import type { PlaybackState } from './playback.js';
 import { focusSchema, type Script } from './script.js';
+import type { SessionMeta, SessionView } from './session.js';
 
 /**
- * What the daemon and the viewer say to each other on `/ws`. The CLI drives the daemon over
- * HTTP; the viewer only reports where its playback is.
+ * What the daemon and the viewer say to each other on `/ws/<id>`, the WebSocket of one
+ * walkthrough (`/ws` alone only hears about the list and the version). The CLI drives the daemon
+ * over HTTP; the viewer only reports where its playback is.
  */
+
+/** A walkthrough as the list names it: its id (and URL, `/w/<id>`) and where its diff came from. */
+export type WalkthroughLink = { id: string; meta: SessionMeta };
 
 /** A focus as the viewer receives it: the side is always explicit. */
 export type ViewerFocus = { file: string; side: 'new' | 'old'; lines: [number, number] };
@@ -41,8 +46,12 @@ export type ViewerUpdate = { current: string; latest: string };
 
 /** Daemon to viewer, over the WebSocket. */
 export type ServerMessage =
-  /** A new session is open: fetch `/api/session` and `/api/diff` again. */
+  /** The walkthrough's diff has changed: fetch its session and diff again. */
   | { type: 'session' }
+  /** The walkthrough is closed (or was never open): nothing more comes for it. */
+  | { type: 'closed' }
+  /** The walkthroughs open now, sent to every viewer whenever the list changes. */
+  | { type: 'walkthroughs'; walkthroughs: WalkthroughLink[] }
   /** Show this range of the diff, or nothing in particular when null. */
   | { type: 'focus'; focus: ViewerFocus | null }
   /**
@@ -87,30 +96,51 @@ export const viewerMessageSchema = z.strictObject({
 
 export type ViewerMessage = z.infer<typeof viewerMessageSchema>;
 
-/** Answer of `PUT /api/script`. */
+/**
+ * Answer of `POST /api/w`, which opens a walkthrough: its id, whether it is new, was open already
+ * with the same diff (nothing changed) or was open with another one (its content replaced), and
+ * the walkthrough closed to make room for it, if any.
+ */
+export type OpenReply = SessionView & {
+  id: string;
+  status: 'opened' | 'unchanged' | 'updated';
+  closed?: WalkthroughLink;
+};
+
+/** One walkthrough in `GET /api/w`: its viewers, and its position and size with a script. */
+export type WalkthroughSummary = WalkthroughLink & {
+  viewers: number;
+  playback: PlaybackState | null;
+  steps: number | null;
+};
+
+/** Answer of `GET /api/w`, in the order they were opened. */
+export type ListReply = { walkthroughs: WalkthroughSummary[] };
+
+/** Answer of `PUT /api/w/<id>/script`. */
 export type ScriptReply = { steps: number; viewers: number };
 
-/** Body of `POST /api/focus`. A missing or null focus clears it. */
+/** Body of `POST /api/w/<id>/focus`. A missing or null focus clears it. */
 export const focusRequestSchema = z.strictObject({ focus: focusSchema.nullable().optional() });
 
-/** Answer of `POST /api/focus`. */
+/** Answer of `POST /api/w/<id>/focus`. */
 export type FocusReply = { focus: ViewerFocus | null; viewers: number };
 
-/** Body of `POST /api/command`: `step` is a step id or a number counted from 1. */
+/** Body of `POST /api/w/<id>/command`: `step` is a step id or a number counted from 1. */
 export const commandRequestSchema = z.strictObject({
   type: z.enum(['pause', 'resume', 'goto']),
   step: z.string().optional(),
 });
 
 /**
- * Answer of `POST /api/command`: the first position the viewer reported after the order, or the
+ * Answer of `POST /api/w/<id>/command`: the first position the viewer reported after the order, or the
  * last one known when it did not answer in time.
  */
 export type CommandReply = { answered: boolean; position: PlaybackState };
 
 const nonEmpty = z.string().refine((value) => value.trim() !== '', { error: 'must not be empty' });
 
-/** Body of `POST /api/say`. */
+/** Body of `POST /api/w/<id>/say`. */
 export const sayRequestSchema = z.strictObject({
   text: nonEmpty,
   question: nonEmpty.optional(),
@@ -119,21 +149,21 @@ export const sayRequestSchema = z.strictObject({
 });
 
 /**
- * Answer of `POST /api/say`: the script's last known position, or null without a script. The
+ * Answer of `POST /api/w/<id>/say`: the script's last known position, or null without a script. The
  * answer itself is said later, by the viewer.
  */
 export type SayReply = { ok: true; position: PlaybackState | null };
 
-/** Body of `POST /api/replace`: `steps` is validated with the script it ends up in. */
+/** Body of `POST /api/w/<id>/replace`: `steps` is validated with the script it ends up in. */
 export const replaceRequestSchema = z.strictObject({ from: z.string(), steps: z.unknown() });
 
-/** Answer of `POST /api/replace`: how many steps the script has now. */
+/** Answer of `POST /api/w/<id>/replace`: how many steps the script has now. */
 export type ReplaceReply = { steps: number; viewers: number };
 
-/** Answer of `POST /api/events`: the events not handed out before, now marked as seen. */
+/** Answer of `POST /api/w/<id>/events`: the events not handed out before, now marked as seen. */
 export type EventsReply = { events: PlaybackEvent[] };
 
-/** Answer of `GET /api/wait`: whether an event worth waking the agent for arrived in time. */
+/** Answer of `GET /api/w/<id>/wait`: whether an event worth waking the agent for arrived in time. */
 export type WaitReply = { woke: boolean };
 
 /** The longest sentence `POST /api/tts` synthesizes. */
