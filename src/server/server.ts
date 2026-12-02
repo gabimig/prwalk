@@ -214,7 +214,9 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
     if (same !== undefined) {
       const updated = same.reopen(session);
       if (updated) broadcastList();
-      return { ...view, id: same.id, status: updated ? 'updated' : 'unchanged' };
+      // Unchanged, it keeps its session: the reply tells that one, not the request's.
+      const kept = { meta: same.session.meta, index: same.session.index };
+      return { ...kept, id: same.id, status: updated ? 'updated' : 'unchanged' };
     }
     let closed: WalkthroughLink | undefined;
     if (walkthroughs.size >= maxWalkthroughs) {

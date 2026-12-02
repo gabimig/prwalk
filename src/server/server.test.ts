@@ -742,9 +742,12 @@ describe('several walkthroughs', () => {
       )
       .toEqual({ status: 'paused', step: 2, sentence: 0 });
 
-    expect((await open(running, patchFile('one'))).body).toMatchObject({
+    // A new title alone is no change: the reply tells what the daemon keeps.
+    const retitled = { ...patchFile('one'), meta: { ...patchFile('one').meta, title: 'New' } };
+    expect((await open(running, retitled)).body).toMatchObject({
       id: 'one',
       status: 'unchanged',
+      meta: { title: 'one title' },
     });
     expect(JSON.parse((await call(running, 'GET', '/api/w/one/script')).body)).toEqual(example);
     expect(JSON.parse((await call(running, 'GET', '/api/w/one/session')).body).playback).toEqual({
