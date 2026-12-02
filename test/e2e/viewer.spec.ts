@@ -78,11 +78,12 @@ async function startDaemon(): Promise<Daemon> {
     });
     if (!reply.ok) throw new Error(`${method} ${path}: ${reply.status} ${await reply.text()}`);
   };
-  await send('PUT', '/api/session', {
+  await send('POST', '/api/w', {
     meta: { kind: 'github', title: TITLE, number: 482, headRef: 'feat/limit', baseRef: 'main' },
+    key: 'https://github.com/acme/app/pull/482',
     patch: sample + longFile + longRename,
   });
-  return { url, focus: (focus) => send('POST', '/api/focus', { focus }) };
+  return { url, focus: (focus) => send('POST', '/api/w/pr-482/focus', { focus }) };
 }
 
 const selectedLines = (page: Page) => page.locator('[data-line][data-selected-line]');

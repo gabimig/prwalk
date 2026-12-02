@@ -89,11 +89,132 @@ header {
   min-width: 0;
 }
 
+/* At the right of the header: the other walkthroughs open and the notice of a newer prwalk. */
+.header-side {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.header-side:empty {
+  display: none;
+}
+
+/* The other walkthroughs: a quiet tag that opens a list of links. */
+.others {
+  position: relative;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.others summary {
+  list-style: none;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 8px;
+  background: var(--bg);
+  white-space: nowrap;
+}
+.others summary::-webkit-details-marker {
+  display: none;
+}
+.others summary::after {
+  content: " ▾";
+}
+.others summary:hover,
+.others[open] summary {
+  color: var(--fg);
+  border-color: var(--fg-muted);
+}
+.others summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.others ul {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 32px));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.others a,
+.walkthroughs a {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--fg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.others a:hover,
+.walkthroughs a:hover {
+  background: var(--bg-inset);
+}
+.others a:focus-visible,
+.walkthroughs a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.walkthrough-title {
+  font-weight: 600;
+}
+.walkthrough-source {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+/* The page of the walkthroughs open, and of one that is not open. */
+.walkthroughs {
+  padding: 48px 16px;
+}
+.walkthroughs-box {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+.walkthroughs-closed {
+  margin-bottom: 24px;
+  text-align: center;
+}
+.walkthroughs-closed h1 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.walkthroughs-closed p {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.walkthroughs h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.walkthroughs ul {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-soft);
+}
+
 /* A newer prwalk: a quiet tag at the right of the header, with a hint on hover or focus. */
 .update {
   position: relative;
   flex: none;
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -204,6 +325,9 @@ main {
   max-width: 480px;
   text-align: center;
   color: var(--fg-muted);
+}
+.walkthroughs .notice {
+  margin: 0 auto;
 }
 
 /* The diff panel, with the file tree beside it */

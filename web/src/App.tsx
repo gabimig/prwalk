@@ -6,6 +6,7 @@ import {
   type LoadedSession,
   type SessionState,
   useDaemon,
+  walkthroughOf,
 } from './connection.js';
 import { FileTree, TreeToggle, useTreeOpen } from './FileTree.js';
 import { FileView } from './FileView.js';
@@ -18,13 +19,32 @@ import { UpdateNotice } from './UpdateNotice.js';
 import { createVoice, voiceFor } from './voice/create.js';
 import { SwitchableVoice } from './voice/switchable.js';
 import type { VoiceProvider } from './voice/voice.js';
+import { OtherWalkthroughs, WalkthroughList } from './Walkthroughs.js';
 
+/** The page: the walkthrough at `/w/<id>`, or the list of them at `/`. */
 export function App() {
-  const { connection, session, focus, script, voice, update, reportPosition, subscribe } =
-    useDaemon();
+  const [id] = useState(() => walkthroughOf(location.pathname));
+  const {
+    connection,
+    session,
+    focus,
+    script,
+    voice,
+    update,
+    walkthroughs,
+    reportPosition,
+    subscribe,
+  } = useDaemon(id);
   const lang = uiLanguage(script?.script.lang, navigator.language);
   const t = TEXTS[lang];
   const loaded = session.status === 'ready' ? session.session : undefined;
+  // The tab's title says which walkthrough it is, to tell the tabs apart.
+  const title = loaded === undefined ? 'PRWalk' : t.pageTitle(loaded.meta.title);
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  const others =
+    id === undefined ? null : <OtherWalkthroughs walkthroughs={walkthroughs} current={id} />;
   const { aside, toggle } = useLooseAnswers(subscribe, script === null, t, voice);
   const answerFocus = aside?.answer.focus;
   // A file the user opened from the tree, shown over any focus. A new focus from the agent, an
@@ -54,6 +74,13 @@ export function App() {
   let page: ReactNode;
   if (connection === 'superseded') {
     page = <Superseded />;
+  } else if (session.status === 'list' || session.status === 'closed') {
+    page = (
+      <WalkthroughList
+        walkthroughs={walkthroughs}
+        {...(session.status === 'closed' && id !== undefined && { closed: id })}
+      />
+    );
   } else if (loaded && script) {
     page = (
       <Player
@@ -71,6 +98,7 @@ export function App() {
             extra={voiceShown}
             toggle={treeToggle}
             update={update}
+            others={others}
           />
         )}
       />
@@ -82,6 +110,7 @@ export function App() {
           <Header
             session={loaded}
             update={update}
+            others={others}
             toggle={<TreeToggle open={treeOpen} onToggle={() => setTreeOpen(!treeOpen)} />}
           />
         )}
@@ -211,13 +240,6 @@ function Superseded() {
 
 function Notice({ session }: { session: SessionState }) {
   const t = useTexts();
-  if (session.status === 'none') {
-    return (
-      <p className="notice">
-        {t.noSession} <code>prwalk open</code>.
-      </p>
-    );
-  }
   return <p className="notice">{session.status === 'error' ? session.message : t.connecting}</p>;
 }
 
@@ -227,6 +249,7 @@ function Header({
   extra,
   toggle,
   update,
+  others,
 }: {
   session: LoadedSession;
   badges?: string[];
@@ -236,6 +259,8 @@ function Header({
   toggle?: ReactNode;
   /** A newer prwalk, shown at the right. */
   update: ViewerUpdate | null;
+  /** The other walkthroughs open, at the right. */
+  others: ReactNode;
 }) {
   const t = useTexts();
   let additions = 0;
@@ -273,7 +298,10 @@ function Header({
           {extra}
         </div>
       </div>
-      <UpdateNotice update={update} />
+      <div className="header-side">
+        {others}
+        <UpdateNotice update={update} />
+      </div>
     </header>
   );
 }
