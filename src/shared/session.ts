@@ -43,7 +43,7 @@ export type SessionReply = SessionView & {
 
 /** `PR #482 "Title"`, `patch "name"` or `local changes on <branch> (base <base>)`. */
 export function describeSource(meta: SessionMeta): string {
-  if (meta.kind === 'github') return `PR #${meta.number} ${JSON.stringify(meta.title)}`;
+  if (meta.kind === 'github') return `PR #${meta.number} "${meta.title}"`;
   if (meta.kind === 'patch') return `patch ${JSON.stringify(meta.title)}`;
   return `local changes on ${meta.headRef} (base ${meta.baseRef})`;
 }

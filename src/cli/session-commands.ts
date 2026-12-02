@@ -9,9 +9,16 @@ import {
 } from '../shared/diff.js';
 import type { AsideReport, PlaybackEvent } from '../shared/events.js';
 import type { PlaybackState } from '../shared/playback.js';
-import type { EventsReply, FocusReply, ScriptReply, VoiceReply } from '../shared/protocol.js';
+import type {
+  EventsReply,
+  FocusReply,
+  OpenReply,
+  ScriptReply,
+  VoiceReply,
+  WalkthroughSummary,
+} from '../shared/protocol.js';
 import type { Script } from '../shared/script.js';
-import type { SessionMeta, SessionReply, SessionView } from '../shared/session.js';
+import { describeSource, type SessionReply } from '../shared/session.js';
 import {
   callDaemon,
   type Daemon,
@@ -20,6 +27,16 @@ import {
   unexpectedReply,
 } from './daemon-client.js';
 import { UserError } from './errors.js';
+import {
+  listWalkthroughs,
+  NO_SESSION,
+  resolveSession,
+  type Selected,
+  type SessionOption,
+  select,
+  selectWalkthrough,
+  viewerUrl,
+} from './session-select.js';
 import { githubSource } from './sources/github.js';
 import { localSource } from './sources/local.js';
 import { patchSource } from './sources/patch.js';
@@ -28,7 +45,9 @@ import { readScriptInput } from './validate.js';
 export type JsonOption = { json?: boolean };
 
 const DEFAULT_PORT = 4517;
-export const NO_SESSION = 'No walkthrough is open. Run prwalk open first.';
+
+export { NO_SESSION };
+
 const SCRIPT_LOADED =
   'A script is loaded, so prwalk focus is off. To show code while answering, use prwalk say "<answer>" --file <path> --lines <a-b>; to drop the script, prwalk play --clear.';
 
@@ -66,16 +85,30 @@ export async function openCommand(
       `A daemon is already running on port ${daemon.state.port}: reusing it instead of starting one on port ${port}.\n`,
     );
   }
-  const reply = await callDaemon(daemon, 'PUT', '/api/session', source);
+  const reply = await callDaemon(daemon, 'POST', '/api/w', source);
+  if (reply.status === 409) throw new UserError(String((reply.body as { error: unknown }).error));
   if (reply.status !== 200) throw unexpectedReply(reply);
-  const { meta, index } = reply.body as SessionView;
+  const { id, status, meta, index, closed } = reply.body as OpenReply;
   const totals = countChanges(index);
+  const url = viewerUrl(daemon, id);
   // From the last check saved: the daemon asks again in the background.
   const update = savedUpdate(prwalkHome(), installedVersion());
+  const described = describeSource(meta);
+  const size = `${plural(totals.files, 'file')}, +${totals.additions} -${totals.deletions}`;
   const lines = [
-    `Opened ${describeSource(meta)}: ${plural(totals.files, 'file')}, +${totals.additions} -${totals.deletions}`,
-    `Viewer: ${daemon.url}`,
+    status === 'opened'
+      ? `Opened ${described}: ${size}`
+      : status === 'unchanged'
+        ? `Already open: ${described}, ${size}. Its script and position are as they were.`
+        : `Opened ${described} again with a new diff: ${size}. Its script and focus were cleared: load the script again.`,
+    `Session: ${id}`,
+    `Viewer: ${url}`,
   ];
+  if (closed !== undefined) {
+    lines.push(
+      `Closed ${closed.id} (${describeSource(closed.meta)}) to make room: it was the walkthrough unused the longest, with no viewer open.`,
+    );
+  }
   if (update !== undefined) {
     lines.push(
       `prwalk ${update.latest} is available (installed: ${update.current}); see "Updates" in prwalk skill.`,
@@ -83,19 +116,91 @@ export async function openCommand(
   }
   print(
     options,
-    { ok: true, meta, ...totals, url: daemon.url, ...(update !== undefined && { update }) },
+    {
+      ok: true,
+      id,
+      status,
+      meta,
+      ...totals,
+      url,
+      ...(closed !== undefined && { closed }),
+      ...(update !== undefined && { update }),
+    },
     lines.join('\n'),
   );
 }
 
-/** `prwalk status` */
-export async function statusCommand(options: JsonOption): Promise<void> {
+/** `prwalk list` */
+export async function listCommand(options: JsonOption): Promise<void> {
+  const daemon = await findDaemon(prwalkHome());
+  const open = daemon === undefined ? [] : await listWalkthroughs(daemon);
+  if (daemon === undefined || open.length === 0) {
+    print(options, { walkthroughs: [] }, 'No walkthrough is open.');
+    return;
+  }
+  print(
+    options,
+    {
+      walkthroughs: open.map((walkthrough) => ({
+        ...walkthrough,
+        url: viewerUrl(daemon, walkthrough.id),
+      })),
+    },
+    open
+      .map((walkthrough) => `${summaryLine(walkthrough)}  ${viewerUrl(daemon, walkthrough.id)}`)
+      .join('\n'),
+  );
+}
+
+/** `prwalk close [--session <id>]` */
+export async function closeCommand(options: JsonOption & SessionOption): Promise<void> {
+  const selected = await selectWalkthrough(options);
+  const session = await readSession(selected);
+  const reply = await callDaemon(selected.daemon, 'DELETE', selected.api);
+  if (reply.status === 404) throw new UserError(NO_SESSION);
+  if (reply.status !== 200) throw unexpectedReply(reply);
+  const source = session === undefined ? '' : ` (${describeSource(session.meta)})`;
+  print(options, { ok: true, id: selected.id }, `Closed ${selected.id}${source}.`);
+}
+
+/** `pr-482  PR #482 "Title"  paused, step 3 of 8, 1 viewer` */
+function summaryLine({ id, meta, playback, steps, viewers }: WalkthroughSummary): string {
+  const where =
+    playback === null || steps === null
+      ? 'no script'
+      : `${playback.status === 'idle' ? 'not started' : playback.status}, step ${playback.step + 1} of ${steps}`;
+  return `${id}  ${describeSource(meta)}  ${where}, ${plural(viewers, 'viewer')}`;
+}
+
+/**
+ * `prwalk status [--session <id>]`: the walkthrough's status; with several open and none named,
+ * one line for each.
+ */
+export async function statusCommand(options: JsonOption & SessionOption): Promise<void> {
   const daemon = await findDaemon(prwalkHome());
   if (daemon === undefined) {
     print(options, { running: false }, 'No daemon running.');
     return;
   }
-  const status = await readStatus(daemon);
+  const open = await listWalkthroughs(daemon);
+  const named = options.session ?? (process.env.PRWALK_SESSION || undefined);
+  if (named === undefined && open.length > 1) {
+    const lines = [
+      `Daemon running at ${daemon.url} (pid ${daemon.state.pid})`,
+      `${open.length} walkthroughs open:`,
+      ...open.map((walkthrough) => `  ${summaryLine(walkthrough)}`),
+      'See one with prwalk status --session <id>.',
+    ];
+    print(
+      options,
+      { running: true, pid: daemon.state.pid, url: daemon.url, walkthroughs: open },
+      lines.join('\n'),
+    );
+    return;
+  }
+  const selected =
+    open.length === 0 ? undefined : select(daemon, resolveSession({ option: named, open }));
+  const status = await readStatus(daemon, selected);
   print(options, status.json, status.text);
 }
 
@@ -103,25 +208,28 @@ export async function statusCommand(options: JsonOption): Promise<void> {
  * What `prwalk status` prints for a running daemon. Reading it hands out the events the agent
  * has not seen yet, so the next status (or wait) only shows newer ones.
  */
-export async function readStatus(daemon: Daemon): Promise<{ json: object; text: string }> {
-  const session = await readSession(daemon);
+export async function readStatus(
+  daemon: Daemon,
+  selected: Selected | undefined,
+): Promise<{ json: object; text: string }> {
+  const session = selected === undefined ? undefined : await readSession(selected);
   const running = `Daemon running at ${daemon.url} (pid ${daemon.state.pid})`;
   const base = { running: true, pid: daemon.state.pid, url: daemon.url };
-  if (session === undefined) {
+  if (selected === undefined || session === undefined) {
     return {
       json: { ...base, session: null },
       text: `${running}\nSession: none. Run prwalk open.`,
     };
   }
   const files = session.index.files.length;
-  const playback = await describePlayback(daemon, session.playback);
+  const playback = await describePlayback(selected, session.playback);
   const lines = [
     running,
     `Session: ${describeSource(session.meta)}, ${plural(files, 'file')}`,
     `Viewers: ${session.viewers}`,
     `Playback: ${playback === null ? 'no script loaded' : formatPlayback(playback)}`,
   ];
-  const reply = await callDaemon(daemon, 'POST', '/api/events', {});
+  const reply = await callDaemon(daemon, 'POST', `${selected.api}/events`, {});
   if (reply.status !== 200) throw unexpectedReply(reply);
   const { events } = reply.body as EventsReply;
   const voice = await readVoice(daemon);
@@ -142,7 +250,7 @@ export async function readStatus(daemon: Daemon): Promise<{ json: object; text: 
   return {
     json: {
       ...base,
-      session: { meta: session.meta, files },
+      session: { id: selected.id, meta: session.meta, files },
       viewers: session.viewers,
       playback: playback === null ? null : summary,
       sentence,
@@ -166,11 +274,11 @@ type PlaybackSummary = {
 };
 
 export async function describePlayback(
-  daemon: Daemon,
+  { daemon, api }: Selected,
   position: PlaybackState | undefined,
 ): Promise<PlaybackSummary | null> {
   if (position === undefined) return null;
-  const reply = await callDaemon(daemon, 'GET', '/api/script');
+  const reply = await callDaemon(daemon, 'GET', `${api}/script`);
   // The script was unloaded between the two calls.
   if (reply.status === 404) return null;
   if (reply.status !== 200) throw unexpectedReply(reply);
@@ -211,7 +319,7 @@ function formatEvent(event: PlaybackEvent): string {
 /** `prwalk play <file | ->` or `prwalk play --clear` */
 export async function playCommand(
   file: string | undefined,
-  options: JsonOption & { clear?: boolean },
+  options: JsonOption & SessionOption & { clear?: boolean },
 ): Promise<void> {
   if (options.clear ? file !== undefined : file === undefined) {
     throw new UserError(
@@ -225,17 +333,16 @@ export async function playCommand(
     script = read.input;
   }
 
-  const daemon = await findDaemon(prwalkHome());
-  if (daemon === undefined) throw new UserError(NO_SESSION);
+  const { daemon, api, url } = await selectWalkthrough(options);
   if (script === undefined) {
-    const reply = await callDaemon(daemon, 'DELETE', '/api/script');
+    const reply = await callDaemon(daemon, 'DELETE', `${api}/script`);
     if (reply.status !== 200) throw unexpectedReply(reply);
     print(options, { ok: true }, 'Script unloaded.');
     return;
   }
 
-  const reply = await callDaemon(daemon, 'PUT', '/api/script', script);
-  if (reply.status === 409) throw new UserError(NO_SESSION);
+  const reply = await callDaemon(daemon, 'PUT', `${api}/script`, script);
+  if (reply.status === 404) throw new UserError(NO_SESSION);
   if (reply.status === 422) throw UserError.list((reply.body as { errors: string[] }).errors);
   if (reply.status !== 200) throw unexpectedReply(reply);
   const { steps, viewers } = reply.body as ScriptReply;
@@ -245,14 +352,14 @@ export async function playCommand(
     `Loaded ${plural(steps, 'step')} (${plural(viewers, 'viewer')}). The viewer starts when the user presses Start.`,
   );
   if (viewers === 0) {
-    process.stderr.write(`No viewer is open: open ${daemon.url} in a browser to see it.\n`);
+    process.stderr.write(`No viewer is open: open ${url} in a browser to see it.\n`);
   }
 }
 
 /** `prwalk focus <file> --lines <a-b> [--side old]` or `prwalk focus --clear` */
 export async function focusCommand(
   file: string | undefined,
-  options: JsonOption & { lines?: string; side?: string; clear?: boolean },
+  options: JsonOption & SessionOption & { lines?: string; side?: string; clear?: boolean },
 ): Promise<void> {
   const usage = 'Give a file and --lines, like prwalk focus src/app.ts --lines 12-18, or --clear.';
   if (options.clear ? file !== undefined : file === undefined || options.lines === undefined) {
@@ -270,9 +377,8 @@ export async function focusCommand(
           ...(options.side && { side: options.side }),
         };
 
-  const daemon = await findDaemon(prwalkHome());
-  if (daemon === undefined) throw new UserError(NO_SESSION);
-  const reply = await callDaemon(daemon, 'POST', '/api/focus', { focus });
+  const { daemon, api, url } = await selectWalkthrough(options);
+  const reply = await callDaemon(daemon, 'POST', `${api}/focus`, { focus });
   if (reply.status === 404) throw new UserError(NO_SESSION);
   if (reply.status === 409) throw new UserError(SCRIPT_LOADED);
   if (reply.status === 422) throw new UserError(String((reply.body as { error: unknown }).error));
@@ -287,7 +393,7 @@ export async function focusCommand(
       : `Focused ${shown.file} ${shown.lines[0]}-${shown.lines[1]}${shown.side === 'old' ? ' (old side)' : ''} (${viewers})`;
   print(options, { ok: true, ...result }, line);
   if (result.viewers === 0) {
-    process.stderr.write(`No viewer is open: open ${daemon.url} in a browser to see it.\n`);
+    process.stderr.write(`No viewer is open: open ${url} in a browser to see it.\n`);
   }
 }
 
@@ -318,10 +424,12 @@ export async function stopCommand(options: JsonOption): Promise<void> {
 }
 
 /** `prwalk diff [--file <path>]` */
-export async function diffCommand(options: JsonOption & { file?: string }): Promise<void> {
-  const daemon = await findDaemon(prwalkHome());
-  const session = daemon === undefined ? undefined : await readSession(daemon);
-  if (daemon === undefined || session === undefined) throw new UserError(NO_SESSION);
+export async function diffCommand(
+  options: JsonOption & SessionOption & { file?: string },
+): Promise<void> {
+  const selected = await selectWalkthrough(options);
+  const session = await readSession(selected);
+  if (session === undefined) throw new UserError(NO_SESSION);
 
   if (options.file === undefined) {
     print(options, session.index, session.index.files.map(formatFile).join('\n'));
@@ -329,7 +437,7 @@ export async function diffCommand(options: JsonOption & { file?: string }): Prom
   }
 
   const file = session.index.files.find((candidate) => candidate.path === options.file);
-  const reply = await callDaemon(daemon, 'GET', '/api/diff');
+  const reply = await callDaemon(selected.daemon, 'GET', `${selected.api}/diff`);
   if (reply.status !== 200) throw unexpectedReply(reply);
   const hunks = file && fileDiffLines(String(reply.body), file.path);
   if (file === undefined || hunks === undefined) {
@@ -352,8 +460,8 @@ async function readVoice(daemon: Daemon): Promise<VoiceReply> {
   return reply.body as VoiceReply;
 }
 
-export async function readSession(daemon: Daemon): Promise<SessionReply | undefined> {
-  const reply = await callDaemon(daemon, 'GET', '/api/session');
+export async function readSession({ daemon, api }: Selected): Promise<SessionReply | undefined> {
+  const reply = await callDaemon(daemon, 'GET', `${api}/session`);
   if (reply.status === 404) return undefined;
   if (reply.status !== 200) throw unexpectedReply(reply);
   return reply.body as SessionReply;
@@ -370,12 +478,6 @@ export async function waitForExit(pid: number): Promise<void> {
     await sleep(25);
   }
   throw new UserError(`The daemon (pid ${pid}) did not exit within 5 s.`);
-}
-
-function describeSource(meta: SessionMeta): string {
-  if (meta.kind === 'github') return `PR #${meta.number} "${meta.title}"`;
-  if (meta.kind === 'patch') return `patch ${JSON.stringify(meta.title)}`;
-  return `local changes on ${meta.headRef} (base ${meta.baseRef})`;
 }
 
 function countChanges(index: DiffIndex) {

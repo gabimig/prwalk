@@ -12,9 +12,12 @@ import {
   latestVersion,
   PACKAGE_URL,
 } from '../server/updates.js';
+import type { WalkthroughLink } from '../shared/protocol.js';
+import { describeSource } from '../shared/session.js';
 import { callDaemon, findDaemon, unexpectedReply } from './daemon-client.js';
 import { UserError } from './errors.js';
-import { type JsonOption, print, readSession, waitForExit } from './session-commands.js';
+import { type JsonOption, plural, print, waitForExit } from './session-commands.js';
+import { listWalkthroughs } from './session-select.js';
 import { run } from './voice-download.js';
 
 /** What `prwalk update` does outside itself, replaced in the tests. */
@@ -24,8 +27,8 @@ export type UpdateTools = {
    * Throws saying why it cannot tell.
    */
   latest: (check: boolean) => Promise<string>;
-  /** Stops the running daemon, saying whether it held a session; undefined if none was running. */
-  stopDaemon: () => Promise<{ session: boolean } | undefined>;
+  /** Stops the running daemon, saying which walkthroughs it held; undefined if none was running. */
+  stopDaemon: () => Promise<{ walkthroughs: WalkthroughLink[] } | undefined>;
   /** `npm install -g` of the latest release into this npm prefix. */
   install: (prefix: string) => Promise<void>;
   /** What this prwalk binary says with --version. */
@@ -37,7 +40,7 @@ export type UpdateTools = {
 export type UpdateResult =
   | { updated: false; current: string; latest: string }
   | { available: true; current: string; latest: string }
-  | { updated: true; from: string; to: string; reopen: boolean };
+  | { updated: true; from: string; to: string; reopen: WalkthroughLink[] };
 
 /**
  * Where npm installed this prwalk globally: `<prefix>/lib/node_modules/prwalk` with its binary in
@@ -114,7 +117,7 @@ export async function runUpdate({
       `npm finished, but the prwalk installed reports ${to} instead of ${latest}. ${byHand}`,
     );
   }
-  return { updated: true, from: current, to, reopen: stopped?.session ?? false };
+  return { updated: true, from: current, to, reopen: stopped?.walkthroughs ?? [] };
 }
 
 const realTools: UpdateTools = {
@@ -122,11 +125,11 @@ const realTools: UpdateTools = {
   async stopDaemon() {
     const daemon = await findDaemon(prwalkHome());
     if (daemon === undefined) return undefined;
-    const session = (await readSession(daemon)) !== undefined;
+    const walkthroughs = (await listWalkthroughs(daemon)).map(({ id, meta }) => ({ id, meta }));
     const reply = await callDaemon(daemon, 'POST', '/api/stop');
     if (reply.status !== 200) throw unexpectedReply(reply);
     await waitForExit(daemon.state.pid);
-    return { session };
+    return { walkthroughs };
   },
   install: (prefix) =>
     run(
@@ -173,9 +176,15 @@ export async function updateCommand(options: JsonOption & { check?: boolean }): 
       `prwalk ${result.current} is up to date (latest release: ${result.latest}).`,
     );
   } else {
-    const reopen = result.reopen
-      ? '\nThe daemon was stopped, and the walkthrough with it: open it again with prwalk open and load the script again with prwalk play.'
-      : '';
+    const open = result.reopen;
+    const reopen =
+      open.length === 0
+        ? ''
+        : [
+            `\nThe daemon was stopped, and the ${plural(open.length, 'walkthrough')} open in it with it:`,
+            ...open.map(({ id, meta }) => `  ${id}  ${describeSource(meta)}`),
+            `Open ${open.length === 1 ? 'it' : 'each'} again with prwalk open and load ${open.length === 1 ? 'its script' : 'their scripts'} again with prwalk play.`,
+          ].join('\n');
     print(
       options,
       { ok: true, ...result },

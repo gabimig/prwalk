@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { prwalkHome } from '../server/state.js';
 import type { PlaybackState } from '../shared/playback.js';
 import type { CommandReply, ReplaceReply, SayReply, WaitReply } from '../shared/protocol.js';
-import { callDaemon, type Daemon, findDaemon, unexpectedReply } from './daemon-client.js';
+import { callDaemon, unexpectedReply } from './daemon-client.js';
 import { UserError } from './errors.js';
 import {
   describePlayback,
@@ -15,6 +14,7 @@ import {
   readSession,
   readStatus,
 } from './session-commands.js';
+import { type SessionOption, selectWalkthrough } from './session-select.js';
 import { readScriptInput } from './validate.js';
 
 /** The daemon only holds a wait this long; the CLI asks again until its own timeout. */
@@ -32,12 +32,6 @@ function withStartNotice(text: string, waiting: boolean): string {
   return waiting ? `${text}\n${WAITING_FOR_START}` : text;
 }
 
-async function requireDaemon(): Promise<Daemon> {
-  const daemon = await findDaemon(prwalkHome());
-  if (daemon === undefined) throw new UserError(NO_SESSION);
-  return daemon;
-}
-
 /** The daemon's refusal as a UserError: its message, or each of its errors. */
 function refusal(body: unknown): UserError {
   const { error, errors } = body as { error?: unknown; errors?: string[] };
@@ -47,14 +41,14 @@ function refusal(body: unknown): UserError {
 /** `prwalk pause`, `prwalk resume` and `prwalk goto <step>`. */
 export async function transportCommand(
   order: { type: 'pause' | 'resume' } | { type: 'goto'; step: string },
-  options: JsonOption,
+  options: JsonOption & SessionOption,
 ): Promise<void> {
-  const daemon = await requireDaemon();
-  const reply = await callDaemon(daemon, 'POST', '/api/command', order);
+  const selected = await selectWalkthrough(options);
+  const reply = await callDaemon(selected.daemon, 'POST', `${selected.api}/command`, order);
   if (reply.status === 409 || reply.status === 422) throw refusal(reply.body);
   if (reply.status !== 200) throw unexpectedReply(reply);
   const { answered, position } = reply.body as CommandReply;
-  const playback = await describePlayback(daemon, position);
+  const playback = await describePlayback(selected, position);
   const where = playback === null ? 'no script loaded' : formatPlayback(playback);
   const name = order.type === 'goto' ? `goto ${order.step}` : order.type;
   const waiting = playback !== null && waitingForStart(position);
@@ -73,13 +67,14 @@ export async function transportCommand(
 /** `prwalk say <text | -> [--question <text>] [--file <path> --lines <a-b> [--side old]] [--resume]` */
 export async function sayCommand(
   source: string,
-  options: JsonOption & {
-    question?: string;
-    file?: string;
-    lines?: string;
-    side?: string;
-    resume?: boolean;
-  },
+  options: JsonOption &
+    SessionOption & {
+      question?: string;
+      file?: string;
+      lines?: string;
+      side?: string;
+      resume?: boolean;
+    },
 ): Promise<void> {
   const text = source === '-' ? readStdin() : source;
   if (text.trim() === '')
@@ -98,8 +93,8 @@ export async function sayCommand(
           lines: parseLines(options.lines ?? ''),
           ...(options.side && { side: options.side }),
         };
-  const daemon = await requireDaemon();
-  const reply = await callDaemon(daemon, 'POST', '/api/say', {
+  const { daemon, api } = await selectWalkthrough(options);
+  const reply = await callDaemon(daemon, 'POST', `${api}/say`, {
     text,
     ...(options.question !== undefined && { question: options.question }),
     ...(focus !== undefined && { focus }),
@@ -122,12 +117,12 @@ export async function sayCommand(
 /** `prwalk replace --from <step> <file | ->` */
 export async function replaceCommand(
   file: string,
-  options: JsonOption & { from: string },
+  options: JsonOption & SessionOption & { from: string },
 ): Promise<void> {
   const read = readScriptInput(file);
   if (!read.ok) throw UserError.list(read.errors);
-  const daemon = await requireDaemon();
-  const reply = await callDaemon(daemon, 'POST', '/api/replace', {
+  const { daemon, api } = await selectWalkthrough(options);
+  const reply = await callDaemon(daemon, 'POST', `${api}/replace`, {
     from: options.from,
     steps: read.input,
   });
@@ -142,14 +137,17 @@ export async function replaceCommand(
 }
 
 /** `prwalk wait [--timeout <seconds>]` */
-export async function waitCommand(options: JsonOption & { timeout?: string }): Promise<void> {
+export async function waitCommand(
+  options: JsonOption & SessionOption & { timeout?: string },
+): Promise<void> {
   const raw = options.timeout ?? '300';
   const seconds = Number(raw);
   if (raw.trim() === '' || !Number.isFinite(seconds) || seconds < 0) {
     throw new UserError(`--timeout must be a number of seconds, 0 or more, got "${raw}".`);
   }
-  const daemon = await requireDaemon();
-  const session = await readSession(daemon);
+  const selected = await selectWalkthrough(options);
+  const { daemon, api } = selected;
+  const session = await readSession(selected);
   if (session === undefined) throw new UserError(NO_SESSION);
   if (session.playback === undefined) {
     throw new UserError(
@@ -161,12 +159,12 @@ export async function waitCommand(options: JsonOption & { timeout?: string }): P
   let woke = false;
   do {
     const slice = Math.max(0, Math.min(WAIT_SLICE_MS, deadline - Date.now()));
-    const reply = await callDaemon(daemon, 'GET', `/api/wait?timeout=${Math.round(slice)}`);
+    const reply = await callDaemon(daemon, 'GET', `${api}/wait?timeout=${Math.round(slice)}`);
     if (reply.status !== 200) throw unexpectedReply(reply);
     woke = (reply.body as WaitReply).woke;
   } while (!woke && Date.now() < deadline);
 
-  const status = await readStatus(daemon);
+  const status = await readStatus(daemon, selected);
   const nothing = `Nothing happened within ${raw} s.`;
   print(options, { ...status.json, woke }, woke ? status.text : `${nothing}\n${status.text}`);
 }

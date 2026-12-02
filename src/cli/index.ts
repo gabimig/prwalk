@@ -6,8 +6,10 @@ import { prwalkHome } from '../server/state.js';
 import { UserError } from './errors.js';
 import { replaceCommand, sayCommand, transportCommand, waitCommand } from './live-commands.js';
 import {
+  closeCommand,
   diffCommand,
   focusCommand,
+  listCommand,
   openCommand,
   playCommand,
   resolvePort,
@@ -55,6 +57,10 @@ function action<Args extends unknown[]>(run: (...args: Args) => Promise<void>) {
   };
 }
 
+const SESSION_FLAG = '--session <id>';
+const SESSION_HELP =
+  'the walkthrough, by the id prwalk open printed (default: PRWALK_SESSION, else the only one open)';
+
 const program = new Command()
   .name('prwalk')
   .description('Spoken, guided walkthroughs of pull requests, driven by a coding agent.')
@@ -73,7 +79,9 @@ program
 
 program
   .command('open')
-  .description('Open a walkthrough session on a GitHub PR, or on local changes without a PR.')
+  .description(
+    'Open a walkthrough on a GitHub PR, or on local changes without a PR, and print its id and URL.',
+  )
   .argument('[pr]', 'PR number (in the current repository) or URL; omit it for local changes')
   .option(
     '--base <ref>',
@@ -85,7 +93,7 @@ program
   .option('--json', 'print the result as JSON')
   .addHelpText(
     'after',
-    '\nWithout a PR, the diff goes from the fork point with --base to the working tree,\nuncommitted changes included. Files git does not track are left out.',
+    '\nWithout a PR, the diff goes from the fork point with --base to the working tree,\nuncommitted changes included. Files git does not track are left out.\n\nOpening the same PR, branch or file again is the same walkthrough, with the same id: its\nscript and position are kept, unless the diff has changed. Up to 8 walkthroughs stay open;\nopening one more closes the one unused the longest with no viewer open.',
   )
   .action(action(openCommand));
 
@@ -94,6 +102,7 @@ program
   .description('Load a walkthrough script into the viewer, or unload it with --clear.')
   .argument('[file]', 'path to the script JSON, or - to read it from stdin')
   .option('--clear', 'unload the script')
+  .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .addHelpText(
     'after',
@@ -105,6 +114,7 @@ program
   .command('diff')
   .description('Print the files and hunks of the open session, or one file with line numbers.')
   .option('--file <path>', "print this file's lines with their old and new line numbers")
+  .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .action(action(diffCommand));
 
@@ -115,6 +125,7 @@ program
   .option('--lines <range>', 'lines to highlight, like 12-18, or 12 for one line')
   .option('--side <side>', 'which line numbers --lines uses: new (default) or old')
   .option('--clear', 'remove the focus')
+  .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .addHelpText(
     'after',
@@ -125,8 +136,9 @@ program
 program
   .command('status')
   .description(
-    'Say whether the daemon is running, which session it holds, where the playback is, and what happened since the last look.',
+    'Say whether the daemon is running, which walkthrough it holds, where the playback is, and what happened since the last look; with several open and none named, one line for each.',
   )
+  .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .addHelpText(
     'after',
@@ -140,6 +152,7 @@ program
     'Wait until the user does something in the viewer, the walkthrough ends or an answer has been said; then print the status.',
   )
   .option('--timeout <seconds>', 'give up after this long and print the status anyway', '300')
+  .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .action(action(waitCommand));
 
@@ -150,17 +163,23 @@ for (const [name, description] of [
   program
     .command(name)
     .description(description)
+    .option(SESSION_FLAG, SESSION_HELP)
     .option('--json', 'print the result as JSON')
-    .action(action((options: { json?: boolean }) => transportCommand({ type: name }, options)));
+    .action(
+      action((options: { json?: boolean; session?: string }) =>
+        transportCommand({ type: name }, options),
+      ),
+    );
 }
 
 program
   .command('goto')
   .description('Jump to a step of the walkthrough and play it.')
   .argument('<step>', 'the step id, or its number counted from 1')
+  .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .action(
-    action((step: string, options: { json?: boolean }) =>
+    action((step: string, options: { json?: boolean; session?: string }) =>
       transportCommand({ type: 'goto', step }, options),
     ),
   );
@@ -176,6 +195,7 @@ program
   .option('--lines <range>', 'lines to highlight, like 12-18, or 12 for one line')
   .option('--side <side>', 'which line numbers --lines uses: new (default) or old')
   .option('--resume', 'resume the walkthrough once the answer has been said')
+  .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .addHelpText(
     'after',
@@ -191,6 +211,7 @@ program
     '--from <step>',
     'the first step to replace: its id, or its number counted from 1',
   )
+  .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .addHelpText(
     'after',
@@ -301,19 +322,32 @@ voice
   .action(action(async () => printVoiceGuide()));
 
 program
+  .command('list')
+  .description('List the walkthroughs open, with their id, playback and URL.')
+  .option('--json', 'print the result as JSON')
+  .action(action(listCommand));
+
+program
+  .command('close')
+  .description('Close a walkthrough; the daemon keeps running with the others.')
+  .option(SESSION_FLAG, SESSION_HELP)
+  .option('--json', 'print the result as JSON')
+  .action(action(closeCommand));
+
+program
   .command('update')
   .description('Update prwalk to the latest release, if there is a newer one.')
   .option('--check', 'only say whether there is a newer version; install nothing')
   .option('--json', 'print the result as JSON')
   .addHelpText(
     'after',
-    '\nStops the daemon (and the walkthrough open in it), installs the latest release with npm into\nthe same global npm folder, and checks the version installed. It tells how it goes on stderr.\nOnly a prwalk installed with npm install -g updates itself. It does not touch the skill, the\npreferences or the voices.',
+    '\nStops the daemon (and the walkthroughs open in it), installs the latest release with npm into\nthe same global npm folder, and checks the version installed. It tells how it goes on stderr.\nOnly a prwalk installed with npm install -g updates itself. It does not touch the skill, the\npreferences or the voices.',
   )
   .action(action(updateCommand));
 
 program
   .command('stop')
-  .description('Stop the daemon.')
+  .description('Stop the daemon, closing every walkthrough open in it.')
   .option('--json', 'print the result as JSON')
   .action(action(stopCommand));
 
