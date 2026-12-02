@@ -72,4 +72,7 @@ test('the list shows the walkthroughs open, and a page whose walkthrough is not 
     'The walkthrough “other” is not open',
   );
   await expect(page.locator('.walkthroughs a')).toHaveText([/^Add login rate limit/]);
+  // Opened again (same origin, same id), the page shows it again by itself.
+  await openOther(daemon, false);
+  await expect(page.locator('.pr-title')).toContainText('Second walkthrough');
 });

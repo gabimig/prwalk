@@ -96,6 +96,8 @@ export function useDaemon(id: string | undefined): {
     let attempt = 0;
     let latestLoad = 0;
     let stopped = false;
+    /** The daemon said this page's walkthrough is not open: this connection is only for the list. */
+    let closed = false;
 
     const load = async () => {
       const load = ++latestLoad;
@@ -113,6 +115,19 @@ export function useDaemon(id: string | undefined): {
       setSession(next);
       const open = await list;
       if (load === latestLoad && !stopped && open !== null) setWalkthroughs(open);
+    };
+
+    /**
+     * Keeps the list and, if this page's walkthrough is closed but is in it (opened again, with
+     * the same id), connects again to get it.
+     */
+    const listed = (open: WalkthroughLink[]) => {
+      setWalkthroughs(open);
+      if (!closed || !open.some((walkthrough) => walkthrough.id === id)) return;
+      closed = false;
+      const old = socket;
+      connect();
+      old?.close();
     };
 
     const connect = () => {
@@ -137,17 +152,18 @@ export function useDaemon(id: string | undefined): {
         } else if (message.type === 'closed') {
           // The connection stays, to keep the list up to date; nothing more comes for this one.
           latestLoad++;
+          closed = true;
           setFocus(null);
           setScript(null);
           setSession({ status: 'closed' });
           fetchList().then(
             (open) => {
-              if (!stopped) setWalkthroughs(open);
+              if (!stopped && socket === current) listed(open);
             },
             () => {},
           );
         } else if (message.type === 'walkthroughs') {
-          setWalkthroughs(message.walkthroughs);
+          if (socket === current) listed(message.walkthroughs);
         } else if (message.type === 'focus') {
           setFocus(message.focus);
         } else if (message.type === 'script') {
