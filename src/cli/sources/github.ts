@@ -43,6 +43,7 @@ export async function githubSource(pr: string, options: RunOptions = {}): Promis
       headRef: view.headRefName,
       baseRef: view.baseRefName,
     },
+    key: view.url,
     patch,
   });
 }
