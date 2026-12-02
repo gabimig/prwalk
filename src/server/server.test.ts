@@ -17,8 +17,12 @@ const TOKEN = 'test-token';
 
 const input: SessionInput = {
   meta: { kind: 'local', title: 'feature', headRef: 'feature', baseRef: 'main' },
+  key: '/repo\nmain\nfeature',
   patch,
 };
+/** The walkthrough `input` opens. */
+const W = '/api/w/feature';
+const nextPatch = 'diff --git a/c.txt b/c.txt\n--- a/c.txt\n+++ b/c.txt\n@@ -1 +1 @@\n-old\n+new\n';
 
 let server: RunningServer | undefined;
 const sockets: WebSocket[] = [];
@@ -63,19 +67,19 @@ function call(
 }
 
 function putSession(running: RunningServer, session: SessionInput): Promise<Reply> {
-  return call(running, 'PUT', '/api/session', { body: JSON.stringify(session), token: TOKEN });
+  return call(running, 'POST', '/api/w', { body: JSON.stringify(session), token: TOKEN });
 }
 
 function postFocus(running: RunningServer, focus: unknown): Promise<Reply> {
-  return call(running, 'POST', '/api/focus', { body: JSON.stringify({ focus }), token: TOKEN });
+  return call(running, 'POST', `${W}/focus`, { body: JSON.stringify({ focus }), token: TOKEN });
 }
 
-/** A viewer connected to `/ws`, with the messages it has received so far. */
+/** A viewer connected to `/ws/feature`, with the messages it has received so far. */
 type Viewer = { socket: WebSocket; next(): Promise<ServerMessage> };
 
 function connect(
   { port }: RunningServer,
-  { origin, path = '/ws' }: { origin?: string; path?: string } = {},
+  { origin, path = '/ws/feature' }: { origin?: string; path?: string } = {},
 ): Promise<Viewer> {
   const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`, {
     origin: origin ?? `http://127.0.0.1:${port}`,
@@ -115,7 +119,7 @@ describe('daemon server', () => {
 
   it('rejects a change without the token', async () => {
     const running = await start();
-    const reply = await call(running, 'PUT', '/api/session', { body: JSON.stringify(input) });
+    const reply = await call(running, 'POST', '/api/w', { body: JSON.stringify(input) });
     expect(reply.status).toBe(401);
   });
 
@@ -123,18 +127,19 @@ describe('daemon server', () => {
     const running = await start();
     const next: SessionInput = {
       meta: { kind: 'local', title: 'other', headRef: 'other', baseRef: 'main' },
-      patch: 'diff --git a/c.txt b/c.txt\n--- a/c.txt\n+++ b/c.txt\n@@ -1 +1 @@\n-old\n+new\n',
+      key: input.key,
+      patch: nextPatch,
     };
 
     for (const session of [input, next]) {
       expect(await putSession(running, session)).toMatchObject({ status: 200 });
-      const view = await call(running, 'GET', '/api/session');
+      const view = await call(running, 'GET', `${W}/session`);
       expect(JSON.parse(view.body)).toEqual({
         meta: session.meta,
         index: buildDiffIndex(session.patch),
         viewers: 0,
       });
-      expect(await call(running, 'GET', '/api/diff')).toEqual({
+      expect(await call(running, 'GET', `${W}/diff`)).toEqual({
         status: 200,
         type: 'text/plain; charset=utf-8',
         body: session.patch,
@@ -144,12 +149,12 @@ describe('daemon server', () => {
 
   it('answers 404 when there is no session', async () => {
     const running = await start();
-    expect((await call(running, 'GET', '/api/session')).status).toBe(404);
+    expect((await call(running, 'GET', `${W}/session`)).status).toBe(404);
   });
 
   it('rejects a session that is not valid JSON with the shape it expects', async () => {
     const running = await start();
-    const reply = await call(running, 'PUT', '/api/session', { body: '{"meta": {}', token: TOKEN });
+    const reply = await call(running, 'POST', '/api/w', { body: '{"meta": {}', token: TOKEN });
     expect(reply.status).toBe(400);
     expect(JSON.parse(reply.body).error).toMatch(/^invalid session: /);
   });
@@ -192,7 +197,7 @@ describe('viewer connection', () => {
   it('rejects a focus body that is not the shape it expects', async () => {
     const running = await start();
     await putSession(running, input);
-    const reply = await call(running, 'POST', '/api/focus', {
+    const reply = await call(running, 'POST', `${W}/focus`, {
       body: '{"focus": {"file": "src/limit.ts"}}',
       token: TOKEN,
     });
@@ -209,7 +214,7 @@ describe('viewer connection', () => {
 
     expect(await postFocus(running, focus)).toMatchObject({ status: 200 });
     for (const viewer of viewers) expect(await viewer.next()).toEqual({ type: 'focus', focus });
-    expect(JSON.parse((await call(running, 'GET', '/api/session')).body).viewers).toBe(2);
+    expect(JSON.parse((await call(running, 'GET', `${W}/session`)).body).viewers).toBe(2);
   });
 
   it('answers 422 to a focus outside the diff and sends it to nobody', async () => {
@@ -239,7 +244,7 @@ describe('viewer connection', () => {
     const viewer = await connect(running);
     await viewer.next();
 
-    await putSession(running, input);
+    await putSession(running, { ...input, patch: nextPatch });
     expect(await viewer.next()).toEqual({ type: 'session' });
     expect(await (await connect(running)).next()).toEqual({ type: 'focus', focus: null });
   });
@@ -256,17 +261,16 @@ describe('newer version', () => {
     ];
     let checks = 0;
     const running = await start({ checkUpdate: () => answers[checks++] as Promise<undefined> });
-    const viewer = await connect(running);
-    expect(await viewer.next()).toEqual({ type: 'focus', focus: null });
+    const viewer = await connect(running, { path: '/ws' });
 
     // An open while the first check is still waiting does not start another one.
     await putSession(running, input);
-    expect(await viewer.next()).toEqual({ type: 'session' });
+    expect(await viewer.next()).toMatchObject({ type: 'walkthroughs' });
     expect(checks).toBe(1);
     release(undefined);
 
-    await putSession(running, input);
-    expect(await viewer.next()).toEqual({ type: 'session' });
+    await putSession(running, { ...input, patch: nextPatch });
+    expect(await viewer.next()).toMatchObject({ type: 'walkthroughs' });
     const update = { type: 'update', update: { current: '0.1.2', latest: '0.2.0' } };
     expect(await viewer.next()).toEqual(update);
     expect(checks).toBe(2);
@@ -367,16 +371,17 @@ describe('script playback', () => {
   );
   const exampleSession: SessionInput = {
     meta: { kind: 'patch', title: 'Add login rate limit', headRef: '', baseRef: '' },
+    key: '/fixtures/feature.diff',
     patch: examplePatch,
   };
   const start0 = { status: 'idle', step: 0, sentence: 0 };
 
   function putScript(running: RunningServer, script: unknown): Promise<Reply> {
-    return call(running, 'PUT', '/api/script', { body: JSON.stringify(script), token: TOKEN });
+    return call(running, 'PUT', `${W}/script`, { body: JSON.stringify(script), token: TOKEN });
   }
 
   async function playbackOf(running: RunningServer): Promise<unknown> {
-    return JSON.parse((await call(running, 'GET', '/api/session')).body).playback;
+    return JSON.parse((await call(running, 'GET', `${W}/session`)).body).playback;
   }
 
   /** Resolves once the server has read everything `socket` sent before it. */
@@ -396,9 +401,9 @@ describe('script playback', () => {
 
   it('answers 409 without a session, 400 to bad JSON and 422 with every error the diff causes', async () => {
     const running = await start();
-    expect((await putScript(running, example)).status).toBe(409);
+    expect((await putScript(running, example)).status).toBe(404);
     await putSession(running, exampleSession);
-    const notJson = await call(running, 'PUT', '/api/script', { body: '{', token: TOKEN });
+    const notJson = await call(running, 'PUT', `${W}/script`, { body: '{', token: TOKEN });
     expect(notJson.status).toBe(400);
 
     const broken = structuredClone(example);
@@ -410,7 +415,7 @@ describe('script playback', () => {
       expect.stringMatching(/^steps\[1\] \(id "limiter-structure"\) focus: "nope\.ts" is not/),
       expect.stringMatching(/^steps\[5\] \(id "config"\) focus: "nope\.ts" is not/),
     ]);
-    expect((await call(running, 'GET', '/api/script')).status).toBe(404);
+    expect((await call(running, 'GET', `${W}/script`)).status).toBe(404);
   });
 
   it('stores a valid script from position zero, sends it to the viewer, and unloads it', async () => {
@@ -423,14 +428,14 @@ describe('script playback', () => {
     const reply = await putScript(running, example);
     expect(JSON.parse(reply.body)).toEqual({ steps: 8, viewers: 1 });
     expect(await viewer.next()).toEqual({ type: 'script', script: example, position: start0 });
-    expect(JSON.parse((await call(running, 'GET', '/api/script')).body)).toEqual(example);
+    expect(JSON.parse((await call(running, 'GET', `${W}/script`)).body)).toEqual(example);
     expect(await playbackOf(running)).toEqual(start0);
     const latest = await connect(running);
     expect(await latest.next()).toEqual({ type: 'focus', focus: null });
     await latest.next();
 
-    await call(running, 'DELETE', '/api/script', { token: TOKEN });
-    expect((await call(running, 'GET', '/api/script')).status).toBe(404);
+    await call(running, 'DELETE', `${W}/script`, { token: TOKEN });
+    expect((await call(running, 'GET', `${W}/script`)).status).toBe(404);
     expect(await latest.next()).toEqual({ type: 'script', script: null, position: null });
     expect(await playbackOf(running)).toBeUndefined();
   });
@@ -507,7 +512,7 @@ describe('script playback', () => {
     second.socket.close();
     await closed;
     await expect
-      .poll(async () => JSON.parse((await call(running, 'GET', '/api/session')).body).viewers)
+      .poll(async () => JSON.parse((await call(running, 'GET', `${W}/session`)).body).viewers)
       .toBe(1);
 
     await putScript(running, example);
@@ -523,10 +528,11 @@ describe('script playback', () => {
     );
   });
 
-  it('unloads the script when a new session opens', async () => {
+  it('unloads the script when the same origin opens with another diff, under the same id', async () => {
     const running = await withScript();
-    await putSession(running, exampleSession);
-    expect((await call(running, 'GET', '/api/script')).status).toBe(404);
+    const reply = await putSession(running, { ...exampleSession, patch: nextPatch });
+    expect(JSON.parse(reply.body)).toMatchObject({ id: 'feature', status: 'updated' });
+    expect((await call(running, 'GET', `${W}/script`)).status).toBe(404);
   });
 
   describe('live interaction', () => {
@@ -535,9 +541,9 @@ describe('script playback', () => {
     const report = (viewer: Viewer, position: Record<string, unknown>) =>
       viewer.socket.send(JSON.stringify({ type: 'position', aside: null, ...position }));
     const wait = async (running: RunningServer, timeoutMs: number) =>
-      JSON.parse((await call(running, 'GET', `/api/wait?timeout=${timeoutMs}`)).body);
+      JSON.parse((await call(running, 'GET', `${W}/wait?timeout=${timeoutMs}`)).body);
     const takeEvents = async (running: RunningServer) =>
-      JSON.parse((await post(running, '/api/events', {})).body).events;
+      JSON.parse((await post(running, `${W}/events`, {})).body).events;
     /** What `promise` gives if it settles within `ms`, else 'pending'. */
     const within = <T>(promise: Promise<T>, ms: number) =>
       Promise.race([
@@ -614,7 +620,7 @@ describe('script playback', () => {
       await active.next();
       expect(await first.next()).toEqual({ type: 'superseded' });
 
-      const replied = post(running, '/api/command', { type: 'goto', step: 'config' });
+      const replied = post(running, `${W}/command`, { type: 'goto', step: 'config' });
       expect(await active.next()).toEqual({ type: 'command', command: { type: 'goto', step: 5 } });
       report(active, { status: 'playing', step: 5, sentence: 0, cause: 'agent' });
 
@@ -627,7 +633,7 @@ describe('script playback', () => {
 
     it('says the order was sent when the viewer does not answer in time', async () => {
       const { running, viewer } = await withViewer({ answerTimeoutMs: 50 });
-      const reply = await post(running, '/api/command', { type: 'pause' });
+      const reply = await post(running, `${W}/command`, { type: 'pause' });
       expect(await viewer.next()).toEqual({ type: 'command', command: { type: 'pause' } });
       expect(JSON.parse(reply.body)).toEqual({ answered: false, position: start0 });
     });
@@ -635,21 +641,21 @@ describe('script playback', () => {
     it('refuses an order with no script, no viewer, or a step that does not exist', async () => {
       const running = await start();
       await putSession(running, exampleSession);
-      const noScript = await post(running, '/api/command', { type: 'pause' });
+      const noScript = await post(running, `${W}/command`, { type: 'pause' });
       expect(noScript.status).toBe(409);
       expect(JSON.parse(noScript.body).error).toBe(
         'No script is loaded. Load one with prwalk play <file>.',
       );
 
       await putScript(running, example);
-      const noViewer = await post(running, '/api/command', { type: 'pause' });
+      const noViewer = await post(running, `${W}/command`, { type: 'pause' });
       expect(noViewer.status).toBe(409);
       expect(JSON.parse(noViewer.body).error).toBe(
-        `No viewer is open. Open http://127.0.0.1:${running.port}/ in a browser.`,
+        `No viewer is open. Open http://127.0.0.1:${running.port}/w/feature in a browser.`,
       );
 
       await connect(running);
-      const badStep = await post(running, '/api/command', { type: 'goto', step: 'nope' });
+      const badStep = await post(running, `${W}/command`, { type: 'goto', step: 'nope' });
       expect(badStep.status).toBe(422);
       expect(JSON.parse(badStep.body).error).toBe(
         'There is no step "nope". Give a step id or number: 1 "overview", 2 "limiter-structure", 3 "limiter-failures", 4 "controller-block", 5 "controller-failure-success", 6 "config", 7 "tests", 8 "end".',
@@ -659,7 +665,7 @@ describe('script playback', () => {
     it('answers 422 to an answer whose focus is outside the diff and sends it to nobody', async () => {
       const { running, viewer } = await withViewer();
       const focus = { file: 'src/config/auth.ts', lines: [6, 7] };
-      const bad = await post(running, '/api/say', {
+      const bad = await post(running, `${W}/say`, {
         text: 'Sí.',
         focus: { ...focus, lines: [90, 91] },
       });
@@ -667,7 +673,7 @@ describe('script playback', () => {
       expect(JSON.parse(bad.body).error).toMatch(/^Lines 90-91 of src\/config\/auth\.ts/);
 
       expect(
-        (await post(running, '/api/say', { text: 'Sí.', question: '¿Y?', focus })).status,
+        (await post(running, `${W}/say`, { text: 'Sí.', question: '¿Y?', focus })).status,
       ).toBe(200);
       expect(await viewer.next()).toEqual({
         type: 'say',
@@ -683,16 +689,172 @@ describe('script playback', () => {
         { id: 'more', title: 'Más', card: { heading: 'Más', items: [] }, say: ['Uno más.'] },
       ];
 
-      const invalid = await post(running, '/api/replace', { from: '7', steps: [{ id: 'x' }] });
+      const invalid = await post(running, `${W}/replace`, { from: '7', steps: [{ id: 'x' }] });
       expect(invalid.status).toBe(422);
-      const reply = await post(running, '/api/replace', { from: '7', steps });
+      const reply = await post(running, `${W}/replace`, { from: '7', steps });
       expect(JSON.parse(reply.body)).toEqual({ steps: 7, viewers: 1 });
 
       const script = { ...example, steps: [...example.steps.slice(0, 6), ...steps] };
       expect(await viewer.next()).toEqual({ type: 'replace', script, from: 6 });
-      expect(JSON.parse((await call(running, 'GET', '/api/script')).body)).toEqual(script);
+      expect(JSON.parse((await call(running, 'GET', `${W}/script`)).body)).toEqual(script);
       expect(await playbackOf(running)).toEqual({ status: 'paused', step: 6, sentence: 0 });
     });
+  });
+});
+
+describe('several walkthroughs', () => {
+  const examplePatch = readFileSync(
+    new URL('../../test/fixtures/example.diff', import.meta.url),
+    'utf8',
+  );
+  /** A patch file's walkthrough, its id the file's name. */
+  const patchFile = (name: string, text = examplePatch): SessionInput => ({
+    meta: { kind: 'patch', title: `${name} title`, headRef: '', baseRef: '' },
+    key: `/fixtures/${name}.diff`,
+    patch: text,
+  });
+  const open = async (running: RunningServer, session: SessionInput) => {
+    const reply = await putSession(running, session);
+    return { status: reply.status, body: JSON.parse(reply.body) };
+  };
+  const api = (running: RunningServer, method: string, path: string, body?: unknown) =>
+    call(running, method, path, {
+      token: TOKEN,
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
+
+  it('opening the same origin with the same diff changes nothing: same id, script and position', async () => {
+    const running = await start();
+    expect(await open(running, patchFile('one'))).toMatchObject({
+      status: 200,
+      body: { id: 'one', status: 'opened' },
+    });
+    await api(running, 'PUT', '/api/w/one/script', example);
+    const viewer = await connect(running, { path: '/ws/one' });
+    await viewer.next();
+    await viewer.next();
+    viewer.socket.send(
+      JSON.stringify({ type: 'position', status: 'paused', step: 2, sentence: 0 }),
+    );
+    await expect
+      .poll(
+        async () => JSON.parse((await call(running, 'GET', '/api/w/one/session')).body).playback,
+      )
+      .toEqual({ status: 'paused', step: 2, sentence: 0 });
+
+    // A new title alone is no change: the reply tells what the daemon keeps.
+    const retitled = { ...patchFile('one'), meta: { ...patchFile('one').meta, title: 'New' } };
+    expect((await open(running, retitled)).body).toMatchObject({
+      id: 'one',
+      status: 'unchanged',
+      meta: { title: 'one title' },
+    });
+    expect(JSON.parse((await call(running, 'GET', '/api/w/one/script')).body)).toEqual(example);
+    expect(JSON.parse((await call(running, 'GET', '/api/w/one/session')).body).playback).toEqual({
+      status: 'paused',
+      step: 2,
+      sentence: 0,
+    });
+    // Another origin with the same name gets an id of its own.
+    expect(
+      (await open(running, { ...patchFile('one'), key: '/elsewhere/one.diff' })).body,
+    ).toMatchObject({ id: 'one-2', status: 'opened' });
+  });
+
+  it('keeps each walkthrough to itself: script, position, events and orders, until it closes', async () => {
+    const running = await start();
+    await open(running, patchFile('one'));
+    await open(running, patchFile('two'));
+    await api(running, 'PUT', '/api/w/one/script', example);
+    const one = await connect(running, { path: '/ws/one' });
+    const two = await connect(running, { path: '/ws/two' });
+    expect([await one.next(), await one.next()]).toEqual([
+      { type: 'focus', focus: null },
+      { type: 'script', script: example, position: { status: 'idle', step: 0, sentence: 0 } },
+    ]);
+    expect(await two.next()).toEqual({ type: 'focus', focus: null });
+
+    one.socket.send(
+      JSON.stringify({ type: 'position', status: 'playing', step: 2, sentence: 0, cause: 'user' }),
+    );
+    const ordered = api(running, 'POST', '/api/w/one/command', { type: 'pause' });
+    expect(await one.next()).toEqual({ type: 'command', command: { type: 'pause' } });
+    one.socket.send(
+      JSON.stringify({ type: 'position', status: 'paused', step: 2, sentence: 0, cause: 'agent' }),
+    );
+    expect((await ordered).status).toBe(200);
+    const events = async (id: string) =>
+      JSON.parse((await api(running, 'POST', `/api/w/${id}/events`, {})).body).events;
+    expect(await events('one')).toHaveLength(2);
+    expect(await events('two')).toEqual([]);
+    const two0 = JSON.parse((await call(running, 'GET', '/api/w/two/session')).body);
+    expect(two0.playback).toBeUndefined();
+    expect((await api(running, 'POST', '/api/w/two/command', { type: 'pause' })).status).toBe(409);
+
+    expect((await api(running, 'DELETE', '/api/w/one')).status).toBe(200);
+    const left = {
+      type: 'walkthroughs',
+      walkthroughs: [{ id: 'two', meta: patchFile('two').meta }],
+    };
+    expect([await one.next(), await one.next()]).toEqual([{ type: 'closed' }, left]);
+    expect(await two.next()).toEqual(left);
+    expect((await call(running, 'GET', '/api/w/one/session')).status).toBe(404);
+  });
+
+  it('closes the walkthrough unused the longest without a viewer to open a new one past the limit, and refuses when all have one', async () => {
+    const running = await start({ maxWalkthroughs: 2 });
+    await open(running, patchFile('one'));
+    await open(running, patchFile('two'));
+    await call(running, 'GET', '/api/w/one/session');
+
+    expect((await open(running, patchFile('three'))).body).toMatchObject({
+      id: 'three',
+      status: 'opened',
+      closed: { id: 'two', meta: { title: 'two title' } },
+    });
+    await connect(running, { path: '/ws/one' });
+    await connect(running, { path: '/ws/three' });
+    expect(await open(running, patchFile('four'))).toEqual({
+      status: 409,
+      body: {
+        error:
+          '2 walkthroughs are open, the most there can be, and all of them have a viewer:\n  one  patch "one title"\n  three  patch "three title"\nClose one with prwalk close --session <id>, then open again.',
+      },
+    });
+  });
+
+  it('answers 404 to an id that is not open, listing the ones that are', async () => {
+    const running = await start();
+    await open(running, patchFile('one'));
+    for (const id of ['nope', 'NOT..AN..ID']) {
+      expect(await call(running, 'GET', `/api/w/${id}/session`)).toMatchObject({
+        status: 404,
+        body: JSON.stringify({
+          error: `There is no walkthrough "${id}". Open walkthroughs:\n  one  patch "one title"`,
+        }),
+      });
+    }
+  });
+
+  it('sends / to the only walkthrough, and serves the viewer at / with several and at /w/<id>', async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>viewer</title>');
+    const running = await start({ webRoot: dir });
+    await open(running, patchFile('one'));
+    const redirect = await fetch(`http://127.0.0.1:${running.port}/?voice=silent`, {
+      redirect: 'manual',
+    });
+    expect([redirect.status, redirect.headers.get('location')]).toEqual([
+      302,
+      '/w/one?voice=silent',
+    ]);
+    await open(running, patchFile('two'));
+    for (const path of ['/', '/w/one', '/w/gone']) {
+      expect(await call(running, 'GET', path)).toMatchObject({
+        status: 200,
+        type: 'text/html; charset=utf-8',
+      });
+    }
   });
 });
 
@@ -726,6 +888,7 @@ describe('voice adapters', () => {
 
   it("answers with the audio the adapter makes, only with the token or the viewer's", async () => {
     const running = await start({ voice: () => configured });
+    await putSession(running, input);
     const reply = await tts(running, { text: 'Hola.', lang: 'es' });
     expect(reply.status).toBe(200);
     expect(reply.type).toBe('audio/wav');

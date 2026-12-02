@@ -18,7 +18,8 @@ Planning docs (in Spanish) live in `docs/plan/`: start with `docs/plan/ESTADO.md
 - **Agent-agnostic:** a small skill plus the CLI. No MCP server. The skill stub must stay tiny; the full guide is printed by the CLI.
 - **Privacy:** code and narration never leave the machine (other than what `gh` already does, and what a cloud voice adapter the user chose sends). The only request prwalk makes on its own is, at most once a day, which version is the latest release on GitHub, with nothing about the user; `PRWALK_UPDATE_CHECK=0` turns it off.
 - **Updates:** when a newer release is out, `prwalk skill` ends with a notice for the agent, `prwalk open` adds a line and the page shows a tag in the header. Only the user, through the agent, updates: `prwalk update`. The page never runs anything.
-- **Out of scope for v1:** leaving review comments (local or on GitHub), more than one walkthrough session at a time.
+- **Several walkthroughs at once:** one daemon on one port holds up to eight, each at `/w/<id>` in its own tab with its own script, position and history. The id comes from the origin (`pr-482`, the branch, the patch file's name); opening the same origin again is the same walkthrough. A command never guesses which one: with several open it needs `--session <id>` (or `PRWALK_SESSION`). Nothing is shared between them but the voice and the viewer's settings.
+- **Out of scope for v1:** leaving review comments (local or on GitHub).
 
 ## Architecture
 
@@ -34,11 +35,16 @@ src/shared/   Pure TypeScript, no Node or browser APIs; imported by everything e
   events.ts        Events derived from position reports (paused, jumped, finished...).
   protocol.ts      Daemon <-> viewer messages and the bodies of the HTTP API.
   replace.ts       Replacing the steps of a loaded script from one on.
-  session.ts       Session metadata (GitHub PR, local changes or patch file).
+  session.ts       Session metadata (GitHub PR, local changes or patch file), the key of its
+                   origin, and the walkthrough id that comes from it.
 src/server/   The local daemon.
   server.ts        HTTP API, viewer WebSocket and the built viewer (with a CSP). Owns the
-                   session, the script, the last reported position, the event log and the
-                   voice adapter (POST /api/tts); shuts down after a long idle time.
+                   walkthroughs (opening, the limit of eight, closing), the voice adapter
+                   (POST /api/tts) and the notice of a newer version; shuts down after a long
+                   idle time.
+  walkthrough.ts   One walkthrough: its session, focus, script, last reported position, active
+                   viewer, event log and the requests waiting on it (/api/w/<id>/...).
+  http.ts          Reading bodies and sending replies.
   adapter.ts       Voice adapters: loading and checking one, and running its syntheses (one at
                    a time, with a timeout and a cache).
   daemon.ts        The daemon process: token, state file, config, PRWALK_IDLE_MINUTES.
@@ -49,7 +55,9 @@ src/server/   The local daemon.
 src/cli/      The `prwalk` binary. Thin: parses arguments, starts the daemon if needed, talks
               to it over HTTP, prints results.
   index.ts         Commands and options (commander).
-  session-commands.ts  open, diff, play, focus, status, stop.
+  session-commands.ts  open, list, close, diff, play, focus, status, stop.
+  session-select.ts    Which walkthrough a command is for: --session, PRWALK_SESSION, the only
+                       one open, or an error listing them.
   live-commands.ts     pause, resume, goto, say, replace, wait.
   skill-commands.ts    skill, skill install, preferences: the guide followed by the user's
                        preferences (<PRWALK_HOME>/preferences.md, created from the defaults)
@@ -65,9 +73,12 @@ src/cli/      The `prwalk` binary. Thin: parses arguments, starts the daemon if 
   daemon-client.ts Finding or starting the daemon and calling its API.
   sources/         Where a diff comes from: github (gh), local (git), patch (a file).
 web/          Viewer (Vite + React), built into dist/web and served by the daemon.
-  connection.ts    WebSocket and API calls to the daemon.
+  connection.ts    WebSocket and API calls to the daemon, for the walkthrough of the page's
+                   address (/w/<id>), or only the list at /.
   App.tsx, Player.tsx, FileView.tsx, FileTree.tsx, VoicePicker.tsx   The page; FileView
                    renders with @pierre/diffs, FileTree is the file tree on the left.
+  Walkthroughs.tsx The list of walkthroughs open (at /, and for one not open) and the header's
+                   links to the others.
   playback/        PlaybackEngine (runs the shared reducer with a voice, and the pauses), the
                    queue of answers said aside, the history, the focus of each sentence and the
                    paths a card lights.
@@ -87,7 +98,8 @@ test/         Fixtures shared by the test suites, and the Playwright browser tes
 
 Who owns what:
 
-- **The daemon owns the script and the diff.** The CLI never talks to the browser directly.
+- **The daemon owns the walkthroughs, and each its script and diff.** The CLI never talks to the browser directly. Every route of one walkthrough carries its id (`/api/w/<id>/script`); its messages go only to its viewers (`/ws/<id>`); the list, the voice and the version go to every viewer.
+- **The CLI decides which walkthrough, never the daemon:** `--session`, else `PRWALK_SESSION`, else the only one open, else an error that lists them (`src/cli/session-select.ts`).
 - **The browser owns the playback clock**, because only it knows when a sentence finished speaking. It reports its position (step, sentence, playing or paused) to the daemon over the WebSocket, and the daemon answers `prwalk status` from the last report.
 - **Playback rules live in `src/shared`** as a pure reducer, so the browser and the tests share one definition of what "next", "pause" or "sentence ended" do.
 - **Voice is a provider interface in `web/`** (`speak(text, lang)`, `cancel()`, end callback, optional `prepare`). There is always a silent, timer-based provider: it is the fallback when speech is unavailable and what the tests use (`?voice=silent` wins over any other voice).
@@ -96,7 +108,7 @@ Who owns what:
 
 ## Commands
 
-`prwalk open [pr | --base <ref> | --patch <file>]`, `diff [--file <path>]`, `validate <file>`, `play <file> | --clear`, `focus <file> --lines <a-b> | --clear`, `status`, `wait`, `pause`, `resume`, `goto <step>`, `say <text> [--question] [--file --lines] [--resume]`, `replace --from <step> <file>`, `voice`, `voice list`, `voice install <name> [--option k=v]`, `voice remove <name>`, `voice use <browser | adapter> [--option k=v]`, `voice test [text] [--lang] [--out]`, `voice guide`, `skill`, `skill install [--dir]`, `preferences [--path | --reset]`, `update [--check]`, `stop`, and the internal `daemon`. Every command but `skill`, `voice guide` and `daemon` takes `--json`; `prwalk <command> --help` has the details. `docs/commands.md` has a one-line description of each.
+`prwalk open [pr | --base <ref> | --patch <file>]`, `list`, `close`, `diff [--file <path>]`, `validate <file>`, `play <file> | --clear`, `focus <file> --lines <a-b> | --clear`, `status`, `wait`, `pause`, `resume`, `goto <step>`, `say <text> [--question] [--file --lines] [--resume]`, `replace --from <step> <file>`, `voice`, `voice list`, `voice install <name> [--option k=v]`, `voice remove <name>`, `voice use <browser | adapter> [--option k=v]`, `voice test [text] [--lang] [--out]`, `voice guide`, `skill`, `skill install [--dir]`, `preferences [--path | --reset]`, `update [--check]`, `stop`, and the internal `daemon`. The commands about one walkthrough (`diff`, `play`, `focus`, `status`, `wait`, `pause`, `resume`, `goto`, `say`, `replace`, `close`) take `--session <id>`. Every command but `skill`, `voice guide` and `daemon` takes `--json`; `prwalk <command> --help` has the details. `docs/commands.md` has a one-line description of each.
 
 ## Releases
 

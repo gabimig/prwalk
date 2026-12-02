@@ -18,6 +18,8 @@ Cada tarea es una rama, una PR en borrador y un entregable que se puede comproba
 | 10 | `[x]` | Preferencias del usuario | [plan](tareas/10-plan-preferencias-del-usuario.md) | https://github.com/gabimig/prwalk/pull/2 |
 | 11 | `[x]` | Árbol de ficheros y rutas en las tarjetas | [plan](tareas/11-plan-arbol-de-ficheros.md) | https://github.com/gabimig/prwalk/pull/3 |
 | 12 | `[x]` | Aviso de versión nueva y `prwalk update` | [plan](tareas/12-plan-aviso-de-version-nueva.md) | https://github.com/gabimig/prwalk/pull/4 |
+| 13 | `[x]` | Repetir desde una frase del historial | — | https://github.com/gabimig/prwalk/pull/10 |
+| 14 | `[~]` | Varios recorridos a la vez | [plan](tareas/14-plan-varios-recorridos.md) | https://github.com/gabimig/prwalk/pull/11 |
 
 ## 01 · Esqueleto y contrato
 

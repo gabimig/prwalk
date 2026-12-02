@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { buildDiffIndex } from '../../shared/diff.js';
 import { UserError } from '../errors.js';
 import { type DiffSource, requireChanges } from './exec.js';
@@ -15,6 +15,7 @@ export async function patchSource(file: string, title?: string): Promise<DiffSou
   }
   const source = requireChanges({
     meta: { kind: 'patch', title: title ?? basename(file), headRef: '', baseRef: '' },
+    key: resolve(file),
     patch,
   });
   let files = 0;

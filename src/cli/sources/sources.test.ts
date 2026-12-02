@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, repo, tempDir } from '../../../test/git-repo.js';
@@ -47,9 +47,10 @@ describe('local source', () => {
     writeFileSync(join(dir, 'a.txt'), 'one\ncommitted\nuncommitted\n');
     writeFileSync(join(dir, 'untracked.txt'), 'not in git\n');
 
-    const { meta, patch } = await localSource({}, { cwd: dir });
+    const { meta, key, patch } = await localSource({}, { cwd: dir });
 
     expect(meta).toEqual({ kind: 'local', title: 'feature', headRef: 'feature', baseRef: 'main' });
+    expect(key).toBe(`${realpathSync(dir)}\nmain\nfeature`);
     expect(buildDiffIndex(patch).files.map((file) => [file.path, file.additions])).toEqual([
       ['a.txt', 2],
     ]);
@@ -73,6 +74,7 @@ describe('github source', () => {
         headRef: 'feat/rate-limit',
         baseRef: 'main',
       },
+      key: 'https://github.com/acme/app/pull/482',
       patch: fixturePatch,
     });
     expect(gh.calls()).toEqual([

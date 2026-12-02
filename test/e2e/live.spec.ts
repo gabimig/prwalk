@@ -15,7 +15,7 @@ test('an answer shows its focus and its question, then the page waits paused on 
   await page.keyboard.press('Space');
   await expect(who(page)).toHaveText('En pausa · paso 4, frase 1');
 
-  await daemon.send('POST', '/api/say', {
+  await daemon.send('POST', '/api/w/example/say', {
     text: 'Se bloquea. Durante quince minutos.',
     question: '¿Qué pasa al llegar al máximo?',
     focus: { file: 'src/config/auth.ts', lines: [6, 7] },
@@ -45,7 +45,7 @@ test('replacing the rest of the script changes the step strip and keeps the hist
   const said = 'Por último, los tests. Hay un fichero nuevo con cuatro casos.';
   await expect(page.locator('.log p').last()).toHaveText(said);
 
-  await daemon.send('POST', '/api/replace', {
+  await daemon.send('POST', '/api/w/example/replace', {
     from: '7',
     steps: [
       {
@@ -70,11 +70,11 @@ test('replacing the rest of the script changes the step strip and keeps the hist
 
 test('without a script, an answer waits for a click before it is said', async ({ page }) => {
   const daemon = await startDaemon();
-  await daemon.send('DELETE', '/api/script', null);
+  await daemon.send('DELETE', '/api/w/example/script', null);
   await page.goto(`${daemon.url}?voice=silent&speed=2`);
   await expect(page.locator('.files')).toBeVisible();
 
-  await daemon.send('POST', '/api/say', { text: 'Es un límite por correo.' });
+  await daemon.send('POST', '/api/w/example/say', { text: 'Es un límite por correo.' });
 
   const bar = page.locator('.aside-bar');
   await expect(bar).toContainText('Es un límite por correo.');

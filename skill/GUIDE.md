@@ -9,7 +9,9 @@ The user does not see what you send to the viewer as text in the chat. Keep your
 - A GitHub PR: `prwalk open <number or URL>` (run it inside the repository when you give a number).
 - Local changes without a PR: `prwalk open`, optionally `--base <branch>`.
 
-The command prints the viewer URL. If you have a browser tool that shows pages to the user (for example a built-in browser pane), open the URL there. Otherwise always give the user the URL and ask them to open it, unless they have told you it is already open.
+The command prints a session id (`Session: pr-482`) and the viewer URL of that walkthrough. Remember the id for the whole conversation. Other walkthroughs may be open at the same time, from other conversations: if a command fails saying several are open, repeat it with `--session <id>`, the id of **your** `open`, and from then on add it to every prwalk command in this conversation. Never use the id of a walkthrough you did not open, unless the user asks you to. Opening the same PR or branch again is the same walkthrough: its script and position are kept unless the diff changed.
+
+If you have a browser tool that shows pages to the user (for example a built-in browser pane), open the URL there. Otherwise always give the user the URL and ask them to open it, unless they have told you it is already open.
 
 Then run `prwalk voice`. If it says the user has not chosen a voice yet, offer three choices in one or two lines of your "ready" message in step 7: keep the browser's voice; install the recommended local voice (`kokoro`: a download of about 385 MB, and nothing leaves the machine); or plug in another engine. Do not wait for the answer. Then, as they choose:
 
@@ -124,7 +126,7 @@ Rules:
 
 1. Write the script to a temporary file.
 2. `prwalk play <file>`. It checks the script against the diff and prints every problem with the step it is in. Fix them and run it again.
-3. Tell the user, in one or two lines, that the walkthrough is ready, that they press Start in the viewer, and that they can pause with the space bar and ask you anything here. With `overview`, add in half a line that it is the short version and they can ask for more detail. Then end your turn. Do not narrate the walkthrough in the chat.
+3. Tell the user, in one or two lines, that the walkthrough is ready at the URL `prwalk open` printed, that they press Start in the viewer, and that they can pause with the space bar and ask you anything here. With `overview`, add in half a line that it is the short version and they can ask for more detail. Then end your turn. Do not narrate the walkthrough in the chat.
 
 ## 8. While it plays
 
@@ -158,7 +160,7 @@ If your environment lets you run a command in the background and be notified, `p
 
 ## 9. Finish
 
-When the user is done, run `prwalk stop`. It shuts the local daemon down; nothing was sent anywhere.
+When the user says they are done with it, run `prwalk close` (with `--session <id>` if you have been using it). It closes your walkthrough; nothing was sent anywhere. Never close a walkthrough you did not open. `prwalk stop` shuts the whole daemon down, with every walkthrough open in it: run it only if the user asks.
 
 ## 10. Preferences
 
@@ -166,4 +168,4 @@ After this guide, `prwalk skill` prints the user's preferences, from a file in t
 
 ## 11. Updates
 
-If what `prwalk skill` prints ends with a notice that a newer version of prwalk is available, say so in one line inside your "ready" message (section 7), without waiting for an answer, and do not repeat it later in the conversation. If the user says yes, run `prwalk update`. It stops the daemon, so if a walkthrough was open, run `prwalk open` and `prwalk play` again with the same arguments and script, and tell them to press Start. If they say no, do not insist. Never update unless they ask.
+If what `prwalk skill` prints ends with a notice that a newer version of prwalk is available, say so in one line inside your "ready" message (section 7), without waiting for an answer, and do not repeat it later in the conversation. If the user says yes, run `prwalk update`. It stops the daemon and lists the walkthroughs that were open: run `prwalk open` and `prwalk play` again for yours, with the same arguments and script, and tell them to press Start. If they say no, do not insist. Never update unless they ask.

@@ -4,11 +4,13 @@ import { type DiffFile, parseDiff } from '../../src/shared/diff.js';
 import type { AsideReport, Cause } from '../../src/shared/events.js';
 import type { PlaybackState } from '../../src/shared/playback.js';
 import type {
+  ListReply,
   ServerMessage,
   ViewerFocus,
   ViewerMessage,
   ViewerUpdate,
   ViewerVoice,
+  WalkthroughLink,
 } from '../../src/shared/protocol.js';
 import type { Script } from '../../src/shared/script.js';
 import type { SessionMeta, SessionView } from '../../src/shared/session.js';
@@ -18,11 +20,24 @@ export type LoadedSession = {
   files: { file: DiffFile; metadata: FileDiffMetadata }[];
 };
 
+/** 'closed': the walkthrough is not open (any more); 'list': the page of the list, no walkthrough. */
 export type SessionState =
   | { status: 'loading' }
-  | { status: 'none' }
+  | { status: 'list' }
+  | { status: 'closed' }
   | { status: 'error'; message: string }
   | { status: 'ready'; session: LoadedSession };
+
+/** The walkthrough a page shows, from its address `/w/<id>`; undefined on the list (`/`). */
+export function walkthroughOf(pathname: string): string | undefined {
+  const match = /^\/w\/([^/]+)\/?$/.exec(pathname);
+  if (match?.[1] === undefined) return undefined;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
 
 /** A script to play and where to start it; `id` changes with every `script` message. */
 export type LoadedScript = { id: number; script: Script; position: PlaybackState };
@@ -45,11 +60,12 @@ const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 10_000;
 
 /**
- * Keeps the viewer in step with the daemon: the session (fetched again on every connection and
- * every `session` message), the focus and the script pushed over the WebSocket. Reconnects with
- * a growing wait when the connection drops, and reports the playback position back.
+ * Keeps the viewer in step with the daemon: the walkthrough's session (fetched again on every
+ * connection and every `session` message), the focus and the script pushed over the WebSocket,
+ * and the list of walkthroughs open. Reconnects with a growing wait when the connection drops,
+ * and reports the playback position back. Without `id`, only the list.
  */
-export function useDaemon(): {
+export function useDaemon(id: string | undefined): {
   connection: ConnectionState;
   session: SessionState;
   focus: ViewerFocus | null;
@@ -58,6 +74,8 @@ export function useDaemon(): {
   voice: ViewerVoice;
   /** A newer prwalk the daemon has found, or null. */
   update: ViewerUpdate | null;
+  /** The walkthroughs open, this one included; null until known. */
+  walkthroughs: WalkthroughLink[] | null;
   reportPosition: (report: PositionReport) => void;
   /** Listens to the agent's live messages; returns how to stop listening. */
   subscribe: (listener: (message: LiveMessage) => void) => () => void;
@@ -68,6 +86,7 @@ export function useDaemon(): {
   const [script, setScript] = useState<LoadedScript | null>(null);
   const [voice, setVoice] = useState<ViewerVoice>(BROWSER_VOICE);
   const [update, setUpdate] = useState<ViewerUpdate | null>(null);
+  const [walkthroughs, setWalkthroughs] = useState<WalkthroughLink[] | null>(null);
   const socketRef = useRef<WebSocket | undefined>(undefined);
   const listeners = useRef(new Set<(message: LiveMessage) => void>());
 
@@ -77,20 +96,43 @@ export function useDaemon(): {
     let attempt = 0;
     let latestLoad = 0;
     let stopped = false;
+    /** The daemon said this page's walkthrough is not open: this connection is only for the list. */
+    let closed = false;
 
     const load = async () => {
       const load = ++latestLoad;
-      const next = await fetchSession().catch(
+      const list = fetchList().catch(() => null);
+      const next = await (id === undefined
+        ? Promise.resolve<SessionState>({ status: 'list' })
+        : fetchSession(id)
+      ).catch(
         (error: unknown): SessionState => ({
           status: 'error',
           message: error instanceof Error ? error.message : String(error),
         }),
       );
-      if (load === latestLoad && !stopped) setSession(next);
+      if (load !== latestLoad || stopped) return;
+      setSession(next);
+      const open = await list;
+      if (load === latestLoad && !stopped && open !== null) setWalkthroughs(open);
+    };
+
+    /**
+     * Keeps the list and, if this page's walkthrough is closed but is in it (opened again, with
+     * the same id), connects again to get it.
+     */
+    const listed = (open: WalkthroughLink[]) => {
+      setWalkthroughs(open);
+      if (!closed || !open.some((walkthrough) => walkthrough.id === id)) return;
+      closed = false;
+      const old = socket;
+      connect();
+      old?.close();
     };
 
     const connect = () => {
-      const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+      const path = id === undefined ? '/ws' : `/ws/${encodeURIComponent(id)}`;
+      const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`;
       const current = new WebSocket(url);
       socket = current;
       socketRef.current = current;
@@ -107,6 +149,21 @@ export function useDaemon(): {
           setFocus(null);
           setScript(null);
           void load();
+        } else if (message.type === 'closed') {
+          // The connection stays, to keep the list up to date; nothing more comes for this one.
+          latestLoad++;
+          closed = true;
+          setFocus(null);
+          setScript(null);
+          setSession({ status: 'closed' });
+          fetchList().then(
+            (open) => {
+              if (!stopped && socket === current) listed(open);
+            },
+            () => {},
+          );
+        } else if (message.type === 'walkthroughs') {
+          if (socket === current) listed(message.walkthroughs);
         } else if (message.type === 'focus') {
           setFocus(message.focus);
         } else if (message.type === 'script') {
@@ -150,7 +207,7 @@ export function useDaemon(): {
       clearTimeout(timer);
       socket?.close();
     };
-  }, []);
+  }, [id]);
 
   const reportPosition = useCallback(({ state, aside, cause }: PositionReport) => {
     const socket = socketRef.current;
@@ -167,7 +224,17 @@ export function useDaemon(): {
     };
   }, []);
 
-  return { connection, session, focus, script, voice, update, reportPosition, subscribe };
+  return {
+    connection,
+    session,
+    focus,
+    script,
+    voice,
+    update,
+    walkthroughs,
+    reportPosition,
+    subscribe,
+  };
 }
 
 const BROWSER_VOICE: ViewerVoice = { kind: 'browser' };
@@ -177,13 +244,20 @@ function resumeAt(position: PlaybackState | null): PlaybackState {
   return position ?? { status: 'idle', step: 0, sentence: 0 };
 }
 
-async function fetchSession(): Promise<SessionState> {
-  const reply = await fetch('/api/session');
-  if (reply.status === 404) return { status: 'none' };
+async function fetchList(): Promise<WalkthroughLink[]> {
+  const reply = await fetch('/api/w');
+  if (!reply.ok) throw new Error(`The daemon answered ${reply.status} for the walkthroughs.`);
+  return ((await reply.json()) as ListReply).walkthroughs.map(({ id, meta }) => ({ id, meta }));
+}
+
+async function fetchSession(id: string): Promise<SessionState> {
+  const api = `/api/w/${encodeURIComponent(id)}`;
+  const reply = await fetch(`${api}/session`);
+  if (reply.status === 404) return { status: 'closed' };
   if (!reply.ok) throw new Error(`The daemon answered ${reply.status} for the session.`);
   const view = (await reply.json()) as SessionView;
-  const diff = await fetch('/api/diff');
-  if (diff.status === 404) return { status: 'none' };
+  const diff = await fetch(`${api}/diff`);
+  if (diff.status === 404) return { status: 'closed' };
   if (!diff.ok) throw new Error(`The daemon answered ${diff.status} for the diff.`);
   return { status: 'ready', session: { meta: view.meta, files: parseDiff(await diff.text()) } };
 }

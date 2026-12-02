@@ -68,7 +68,7 @@ test('the tree scrolls to show the folder a card sentence lights', async ({ page
   // Short enough that only the first rows of the tree fit, and test/auth starts below them.
   await page.setViewportSize({ width: 1000, height: 320 });
   const daemon = await startDaemon();
-  await daemon.send('PUT', '/api/script', {
+  await daemon.send('PUT', '/api/w/example/script', {
     version: 1,
     lang: 'es',
     level: 'overview',

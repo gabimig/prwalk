@@ -1,6 +1,6 @@
 {
   "name": "prwalk",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Spoken, guided walkthroughs of pull requests, driven by a coding agent.",
   "keywords": [
     "pull-request",

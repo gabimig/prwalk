@@ -15,6 +15,11 @@ function globalInstall() {
   return { prefix, root, bin: join(prefix, 'bin', 'prwalk') };
 }
 
+const walkthrough = {
+  id: 'pr-482',
+  meta: { kind: 'github' as const, title: 'Limit', number: 482, headRef: 'x', baseRef: 'main' },
+};
+
 /** Tools that record what they are asked to do; `latest` is the release GitHub names. */
 function fakeTools(latest: string, overrides: Partial<UpdateTools> = {}) {
   const calls: string[] = [];
@@ -22,7 +27,7 @@ function fakeTools(latest: string, overrides: Partial<UpdateTools> = {}) {
     latest: async () => latest,
     stopDaemon: async () => {
       calls.push('stop');
-      return { session: true };
+      return { walkthroughs: [walkthrough] };
     },
     install: async (prefix) => {
       calls.push(`install ${prefix}`);
@@ -68,7 +73,7 @@ describe('prwalk update', () => {
 
     const result = await runUpdate({ current: '0.1.2', packageRoot: root, tools });
 
-    expect(result).toEqual({ updated: true, from: '0.1.2', to: '0.2.0', reopen: true });
+    expect(result).toEqual({ updated: true, from: '0.1.2', to: '0.2.0', reopen: [walkthrough] });
     expect(calls.filter((call) => !call.startsWith('progress'))).toEqual([
       'stop',
       `install ${prefix}`,

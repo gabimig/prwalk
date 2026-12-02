@@ -21,7 +21,12 @@ export async function localSource(
 
   const baseRef = base ?? (await defaultBase(options));
   const forkPoint = (await git('merge-base', baseRef, 'HEAD')).trim();
-  const headRef = (await git('rev-parse', '--abbrev-ref', 'HEAD')).trim();
+  // The repository's folder, then the branch: the folder is part of what names the walkthrough.
+  const [root = '', headRef = ''] = (
+    await git('rev-parse', '--show-toplevel', '--abbrev-ref', 'HEAD')
+  )
+    .trim()
+    .split('\n');
   // Pin the output format so user configuration (colour, external diff tools, prefixes)
   // cannot change what the parser sees.
   const patch = await git(
@@ -33,7 +38,11 @@ export async function localSource(
     '--dst-prefix=b/',
     forkPoint,
   );
-  return requireChanges({ meta: { kind: 'local', title: headRef, headRef, baseRef }, patch });
+  return requireChanges({
+    meta: { kind: 'local', title: headRef, headRef, baseRef },
+    key: `${root}\n${baseRef}\n${headRef}`,
+    patch,
+  });
 }
 
 /** The remote's default branch, or `main` when there is no remote HEAD. */

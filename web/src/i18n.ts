@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { DiffFile } from '../../src/shared/diff.js';
 import type { Script } from '../../src/shared/script.js';
+import type { SessionMeta } from '../../src/shared/session.js';
 import type { Speed } from './voice/choice.js';
 
 /**
@@ -76,6 +77,18 @@ const en = {
   updateAvailable: (version: string) => `Version ${version} available`,
   updateHint: 'Tell your agent to update PRWalk',
   updateDismiss: (version: string) => `Hide the notice about version ${version}`,
+  pageTitle: (title: string) => `${title} · PRWalk`,
+  listTitle: 'Walkthroughs open',
+  closedTitle: (id: string) => `The walkthrough “${id}” is not open`,
+  closedText: 'It has been closed, or the daemon has stopped. Ask your agent to open it again.',
+  others: (count: number) => `${count} more ${count === 1 ? 'walkthrough' : 'walkthroughs'}`,
+  othersLabel: 'Other walkthroughs open',
+  source: (meta: SessionMeta) =>
+    meta.kind === 'github'
+      ? `PR #${meta.number} · ${meta.headRef} → ${meta.baseRef}`
+      : meta.kind === 'local'
+        ? `Local changes · ${meta.headRef} → ${meta.baseRef}`
+        : 'Patch file',
 };
 
 export type Texts = typeof en;
@@ -134,6 +147,18 @@ const es: Texts = {
   updateAvailable: (version) => `Versión ${version} disponible`,
   updateHint: 'Dile a tu agente que actualice PRWalk',
   updateDismiss: (version) => `Ocultar el aviso de la versión ${version}`,
+  pageTitle: (title) => `${title} · PRWalk`,
+  listTitle: 'Recorridos abiertos',
+  closedTitle: (id) => `El recorrido «${id}» no está abierto`,
+  closedText: 'Se ha cerrado, o el demonio se ha parado. Pídele a tu agente que lo vuelva a abrir.',
+  others: (count) => `${count} ${count === 1 ? 'recorrido más' : 'recorridos más'}`,
+  othersLabel: 'Otros recorridos abiertos',
+  source: (meta) =>
+    meta.kind === 'github'
+      ? `PR #${meta.number} · ${meta.headRef} → ${meta.baseRef}`
+      : meta.kind === 'local'
+        ? `Cambios locales · ${meta.headRef} → ${meta.baseRef}`
+        : 'Fichero de parche',
 };
 
 export const TEXTS: Record<UiLanguage, Texts> = { en, es };

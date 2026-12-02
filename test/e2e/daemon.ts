@@ -28,7 +28,8 @@ export function stopDaemon(): void {
 }
 
 /**
- * The real daemon on a free port, with the example diff open and the example script loaded, and
+ * The real daemon on a free port, with the example diff open (as walkthrough `example`) and the
+ * example script loaded, and
  * `config` as its config.json, if given. With `latest`, the daemon checks for a newer version and
  * finds that one, saved as checked a moment ago (so it asks nobody).
  */
@@ -65,13 +66,15 @@ export async function startDaemon(
     });
     if (!reply.ok) throw new Error(`${method} ${path}: ${reply.status} ${await reply.text()}`);
   };
-  await send('PUT', '/api/session', {
+  await send('POST', '/api/w', {
     meta: { kind: 'patch', title: 'Add login rate limit', headRef: '', baseRef: '' },
+    key: '/fixtures/example.diff',
     patch,
   });
-  await send('PUT', '/api/script', example);
+  await send('PUT', '/api/w/example/script', example);
   const playback = async () =>
-    ((await (await fetch(new URL('/api/session', url))).json()) as { playback: unknown }).playback;
+    ((await (await fetch(new URL('/api/w/example/session', url))).json()) as { playback: unknown })
+      .playback;
   const prwalk = (...args: string[]) =>
     execFileSync(process.execPath, [bin, ...args], { env, encoding: 'utf8' });
   return { url, playback, send, prwalk };

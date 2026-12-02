@@ -71,7 +71,7 @@ describe('prwalk daemon lifecycle', processTests, () => {
     expect(open.stderr).toBe('');
     const url = open.stdout.match(/Viewer: (http:\/\/127\.0\.0\.1:\d+\/)/)?.[1];
     expect(open.stdout).toBe(
-      `Opened local changes on feature (base main): 2 files, +2 -0\nViewer: ${url}\n`,
+      `Opened local changes on feature (base main): 2 files, +2 -0\nSession: feature\nViewer: ${url}w/feature\n`,
     );
     expect(statSync(join(home, 'daemon.json')).mode & 0o777).toBe(0o600);
 
@@ -218,7 +218,7 @@ describe('prwalk daemon lifecycle', processTests, () => {
     );
     const url = open.stdout.match(/Viewer: (\S+)/)?.[1];
     expect(open.stdout).toBe(
-      `Opened patch "Add login rate limit": 4 files, +72 -4\nViewer: ${url}\n`,
+      `Opened patch "Add login rate limit": 4 files, +72 -4\nSession: example\nViewer: ${url}\n`,
     );
 
     expect(prwalk(['play', script], { home })).toEqual({
@@ -258,6 +258,88 @@ describe('prwalk daemon lifecycle', processTests, () => {
   });
 });
 
+describe('prwalk with several walkthroughs', processTests, () => {
+  it('opens each origin once, lists them and closes one', () => {
+    const home = newHome();
+    const opened = prwalk(['open', '--patch', fixture('sample.diff')], { home });
+    const url = opened.stdout.match(/Viewer: (\S+)\/w\//)?.[1];
+    expect(opened.stdout).toBe(
+      `Opened patch "sample.diff": 5 files, +7 -7\nSession: sample\nViewer: ${url}/w/sample\n`,
+    );
+    expect(prwalk(['open', '--patch', fixture('sample.diff')], { home }).stdout).toBe(
+      `Already open: patch "sample.diff", 5 files, +7 -7. Its script and position are as they were.\nSession: sample\nViewer: ${url}/w/sample\n`,
+    );
+    prwalk(['open', '--patch', fixture('example.diff')], { home });
+    expect(prwalk(['list'], { home }).stdout).toBe(
+      [
+        `sample  patch "sample.diff"  no script, 0 viewers  ${url}/w/sample`,
+        `example  patch "example.diff"  no script, 0 viewers  ${url}/w/example`,
+        '',
+      ].join('\n'),
+    );
+
+    expect(prwalk(['close', '--session', 'sample'], { home }).stdout).toBe(
+      'Closed sample (patch "sample.diff").\n',
+    );
+    expect(JSON.parse(prwalk(['list', '--json'], { home }).stdout)).toMatchObject({
+      walkthroughs: [{ id: 'example', url: `${url}/w/example` }],
+    });
+    // The daemon stays up with none open.
+    prwalk(['close', '--session', 'example'], { home });
+    expect(prwalk(['list'], { home }).stdout).toBe('No walkthrough is open.\n');
+  });
+
+  it('asks which walkthrough when several are open, and acts on the one named', () => {
+    const home = newHome();
+    prwalk(['open', '--patch', fixture('sample.diff')], { home });
+    prwalk(['open', '--patch', fixture('example.diff')], { home });
+
+    expect(prwalk(['play', fixture('example-script.json')], { home })).toEqual({
+      code: 1,
+      stdout: '',
+      stderr:
+        '2 walkthroughs are open: say which one. Repeat the command with --session <id>, the id your prwalk open printed:\n  sample  patch "sample.diff"\n  example  patch "example.diff"\n',
+    });
+    expect(
+      prwalk(['play', fixture('example-script.json'), '--session', 'example'], { home }).stdout,
+    ).toBe('Loaded 8 steps (0 viewers). The viewer starts when the user presses Start.\n');
+    const status = prwalk(['status'], { home }).stdout;
+    expect(status).toMatch(/^Daemon running at \S+ \(pid \d+\)\n/);
+    expect(status.replace(/^.*\n/, '')).toBe(
+      [
+        '2 walkthroughs open:',
+        '  sample  patch "sample.diff"  no script, 0 viewers',
+        '  example  patch "example.diff"  not started, step 1 of 8, 0 viewers',
+        'See one with prwalk status --session <id>.',
+        '',
+      ].join('\n'),
+    );
+  });
+  it('refuses to open a ninth walkthrough while all eight have a viewer', async () => {
+    const home = newHome();
+    const dir = tempDir();
+    const patch = readFileSync(fixture('sample.diff'), 'utf8');
+    for (let n = 1; n <= 9; n++) writeFileSync(join(dir, `p${n}.diff`), patch);
+    for (let n = 1; n <= 8; n++) prwalk(['open', '--patch', join(dir, `p${n}.diff`)], { home });
+    const { port } = JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8')) as {
+      port: number;
+    };
+    for (let n = 1; n <= 8; n++) {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/p${n}`, {
+        origin: `http://127.0.0.1:${port}`,
+      });
+      sockets.push(socket);
+      await new Promise((resolve) => socket.once('open', resolve));
+    }
+
+    const ninth = prwalk(['open', '--patch', join(dir, 'p9.diff')], { home });
+    expect(ninth.code).toBe(1);
+    expect(ninth.stderr).toMatch(
+      /^8 walkthroughs are open, the most there can be, and all of them have a viewer:\n {2}p1 {2}patch "p1\.diff"\n.*\nClose one with prwalk close --session <id>, then open again\.\n$/s,
+    );
+  });
+});
+
 describe('prwalk live commands', processTests, () => {
   /** Like prwalk(), without blocking the event loop, so the fake viewer below can answer. */
   function prwalkAsync(args: string[], home: string) {
@@ -285,7 +367,7 @@ describe('prwalk live commands', processTests, () => {
     const { port } = JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8')) as {
       port: number;
     };
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/example`, {
       origin: `http://127.0.0.1:${port}`,
     });
     sockets.push(socket);
@@ -407,7 +489,7 @@ describe('prwalk live commands', processTests, () => {
       port: number;
     };
     // Like the page before Start: a jump only moves where Start begins; the rest waits.
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/example`, {
       origin: `http://127.0.0.1:${port}`,
     });
     sockets.push(socket);

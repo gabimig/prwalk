@@ -10,7 +10,9 @@ Every command prints short plain text; add `--json` for the same as JSON. `prwal
 
 | Command                               | What it does                                                                                                                                            |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prwalk open [pr]`                    | Opens a session on a GitHub PR (number or URL), on local changes (`--base <branch>`), or on a patch file (`--patch <file>`), and prints the viewer URL. |
+| `prwalk open [pr]`                    | Opens a walkthrough on a GitHub PR (number or URL), on local changes (`--base <branch>`), or on a patch file (`--patch <file>`), and prints its id and its viewer URL. |
+| `prwalk list`                         | Lists the walkthroughs open, with their id, playback and URL.                                                                                           |
+| `prwalk close`                        | Closes a walkthrough; the daemon keeps running with the others.                                                                                         |
 | `prwalk diff [--file <path>]`         | Lists the files and hunks, or prints one file with old and new line numbers.                                                                            |
 | `prwalk validate <file>`              | Checks a script without loading it.                                                                                                                     |
 | `prwalk play <file>`                  | Checks a script against the diff and loads it into the viewer; `--clear` unloads it.                                                                    |
@@ -32,7 +34,15 @@ Every command prints short plain text; add `--json` for the same as JSON. `prwal
 | `prwalk skill install`                | Installs the skill stub (`--dir <folder>` for other agents).                                                                                            |
 | `prwalk preferences`                  | Prints your preferences and the file they are in (`--path` for the path only, `--reset` to go back to the defaults).                                    |
 | `prwalk update`                       | Updates PRWalk to the latest release with npm, stopping the daemon first (`--check` only says whether there is a newer one).                             |
-| `prwalk stop`                         | Stops the local daemon.                                                                                                                                 |
+| `prwalk stop`                         | Stops the local daemon, with every walkthrough open in it.                                                                                              |
+
+## Several walkthroughs
+
+The daemon holds up to eight walkthroughs at once, each at its own address, `http://127.0.0.1:4517/w/<id>`, in its own tab, with its own script, position and history. `prwalk open` prints the id: `pr-482` for a PR, the branch for local changes, the file name for a patch (with `-2`, `-3`... when another origin already has it). Opening the same PR, branch or file again is the same walkthrough: its script and position are kept, unless the diff has changed, and then it starts over with the new diff. Opening a ninth closes the one unused the longest with no viewer open; if all have one, `prwalk open` says so and how to close one.
+
+`http://127.0.0.1:4517/` goes to the walkthrough when there is only one, and lists them otherwise. With more than one open, the header of each page links to the others.
+
+Every command about a walkthrough (`diff`, `play`, `focus`, `status`, `wait`, `pause`, `resume`, `goto`, `say`, `replace`, `close`) takes `--session <id>`, or the variable `PRWALK_SESSION`; the option wins. With only one open, neither is needed. With several and none named, the command fails and lists them: it never guesses. `prwalk status` alone then lists them, one line each.
 
 ## Try it without an agent
 
@@ -80,13 +90,14 @@ Change it by editing the file, or tell your agent ("from now on start with the k
 | Variable              | Default     | What it sets                                                                                                       |
 | --------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ |
 | `PRWALK_PORT`         | `4517`      | Port of the daemon (`--port` on `prwalk open` too).                                                                |
+| `PRWALK_SESSION`      |             | The walkthrough commands act on, by its id, when they have no `--session`.                                         |
 | `PRWALK_HOME`         | `~/.prwalk` | Folder for the daemon's state file, its log, `config.json` (the voice), your preferences and the installed voices. |
 | `PRWALK_IDLE_MINUTES` | `240`       | The daemon stops after this long with no viewer open and no command; `0` never.                                    |
 | `PRWALK_UPDATE_CHECK` | `1`         | `0` turns off the daily check for a newer version (see Privacy).                                                   |
 
 ## Update and uninstall
 
-When a newer version is out, your agent tells you, and the page shows it at the top right. To update, tell your agent "update PRWalk", or run `prwalk update` yourself: it stops the daemon (open walkthroughs close with it), installs the latest release with npm into the same global folder, and checks the version installed. It does not touch the skill, your preferences, the voice you chose or the installed voices. If npm fails, or PRWalk was not installed with `npm install -g`, it prints the command to run by hand, which is the install command again.
+When a newer version is out, your agent tells you, and the page shows it at the top right. To update, tell your agent "update PRWalk", or run `prwalk update` yourself: it stops the daemon (open walkthroughs close with it, and it lists them so you can open them again), installs the latest release with npm into the same global folder, and checks the version installed. It does not touch the skill, your preferences, the voice you chose or the installed voices. If npm fails, or PRWalk was not installed with `npm install -g`, it prints the command to run by hand, which is the install command again.
 
 To uninstall:
 
@@ -99,7 +110,7 @@ rm -r ~/.prwalk                 # settings, your preferences, logs and installed
 
 ## Known limitations
 
-- One walkthrough at a time: opening another replaces it.
+- The walkthroughs live in the daemon only: stopping it (or `prwalk update`) closes them all.
 - No review comments, neither local nor on GitHub.
 - Local changes leave out files git does not track yet.
 - The browser speaks only after a click in the page, hence the Start button.
