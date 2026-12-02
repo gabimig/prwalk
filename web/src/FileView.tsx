@@ -6,13 +6,22 @@ import type { ViewerFocus } from '../../src/shared/protocol.js';
 import { useTexts } from './i18n.js';
 import { StatusTag } from './StatusTag.js';
 
-// Rendered inside the library's shadow root. Dims every line outside the selection and draws
-// the selection like the prototype: an accent bar on the left and accent edges.
+// Rendered inside the library's shadow root, where the page's custom properties still apply.
+// Dims every line outside the selection and frames the selection in the focus colour: a bar
+// between the line numbers and the code, a thin edge around the range and bold numbers. The
+// lines keep their own background, so a deleted line stays red and an added one green inside
+// the focus, and the focus never depends on telling one hue from another.
 const FOCUS_CSS = `
-:host { --diffs-selection-base: light-dark(#bf8700, #e3b341); }
+:host { --diffs-selection-base: var(--focus); --diffs-selection-number-fg: var(--focus); }
 [data-line], [data-column-number] { transition: opacity .35s; }
 [data-line]:not([data-selected-line]), [data-column-number]:not([data-selected-line]) { opacity: .32; }
-[data-column-number][data-selected-line] { box-shadow: inset 3px 0 0 light-dark(#bf8700, #e3b341); }
+[data-selected-line] { --diffs-computed-selected-line-bg: var(--diffs-computed-diff-line-bg); }
+[data-column-number][data-selected-line] { font-weight: 600; --edge: inset -3px 0 0 var(--focus); }
+[data-line][data-selected-line] { --edge: inset -1px 0 0 var(--focus); }
+[data-selected-line] { box-shadow: var(--edge); }
+[data-selected-line='first'] { box-shadow: var(--edge), inset 0 1px 0 var(--focus); }
+[data-selected-line='last'] { box-shadow: var(--edge), inset 0 -1px 0 var(--focus); }
+[data-selected-line='single'] { box-shadow: var(--edge), inset 0 1px 0 var(--focus), inset 0 -1px 0 var(--focus); }
 `;
 
 const BASE_OPTIONS = {

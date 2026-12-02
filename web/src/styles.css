@@ -12,7 +12,8 @@
   --add-fg: #1a7f37;
   --del-num: #ffd7d5;
   --del-fg: #cf222e;
-  --focus: #bf8700;
+  /* What is being explained now: the diff range, the lit card item, the current sentence. */
+  --focus: var(--accent);
   --tree-hover: rgba(129, 139, 152, 0.12);
   --tree-selected: rgba(129, 139, 152, 0.16);
   --tree-folder: #54aeff;
@@ -36,7 +37,6 @@
     --add-fg: #56d364;
     --del-num: #542426;
     --del-fg: #f85149;
-    --focus: #e3b341;
     --tree-hover: rgba(177, 186, 196, 0.12);
     --tree-selected: rgba(177, 186, 196, 0.16);
     --tree-folder: #7d8590;
@@ -613,8 +613,8 @@ nav::-webkit-scrollbar {
     box-shadow 0.3s;
 }
 .card li.lit {
-  border-color: var(--accent);
-  box-shadow: inset 3px 0 0 var(--accent);
+  border-color: var(--focus);
+  box-shadow: inset 3px 0 0 var(--focus);
 }
 
 /* Start card and the notice of a tab that was superseded */
