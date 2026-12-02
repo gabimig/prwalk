@@ -67,6 +67,7 @@ const en = {
   aside: (playing: boolean, step: number) =>
     `${playing ? 'Answer' : 'Answer paused'} · the walkthrough waits at step ${step}`,
   historyLabel: 'What has been said',
+  replayFrom: 'Play again from this sentence',
   stepHeading: (step: number, title: string) => `Step ${step} · ${title}`,
   space: 'Space',
   pauseHint: 'pause',
@@ -124,6 +125,7 @@ const es: Texts = {
   aside: (playing, step) =>
     `${playing ? 'Respuesta' : 'Respuesta en pausa'} · el recorrido espera en el paso ${step}`,
   historyLabel: 'Lo dicho hasta ahora',
+  replayFrom: 'Volver a oír desde esta frase',
   stepHeading: (step, title) => `Paso ${step} · ${title}`,
   space: 'Espacio',
   pauseHint: 'pausa',

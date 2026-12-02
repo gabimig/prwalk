@@ -57,7 +57,7 @@ Answers are said in the script's language, hence the Spanish one.
 - **Step strip:** every step of the walkthrough; click one to jump to it.
 - **Controls:** restart the walkthrough, previous step, restart step, play and pause, next step.
 - **Shortcuts:** Space plays and pauses, ← and → go to the previous and next step, R restarts the step.
-- **History:** everything said so far, grouped by step, with the agent's answers.
+- **History:** everything said so far, grouped by step, with the agent's answers. Click a sentence (or reach it with Tab and press Enter or Space) to play again from it, in its step; the history is cut back to that sentence and grows again from there.
 - **Voice and speed:** chosen in the header, remembered per language.
 
 Questions, "skip this" or "more detail" go to the agent, in its chat: the page has no text box and no microphone.

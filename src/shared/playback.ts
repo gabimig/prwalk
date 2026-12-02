@@ -23,7 +23,8 @@ export type PlaybackAction =
   | { type: 'prev' }
   | { type: 'restartStep' }
   | { type: 'restartAll' }
-  | { type: 'goto'; step: number };
+  | { type: 'goto'; step: number }
+  | { type: 'gotoSentence'; step: number; sentence: number };
 
 export const initialPlayback: PlaybackState = { status: 'idle', step: 0, sentence: 0 };
 
@@ -61,5 +62,11 @@ export function reduce(
     case 'goto':
       if (!Number.isInteger(action.step) || action.step < 0 || action.step > lastStep) return state;
       return playStep(action.step);
+    case 'gotoSentence': {
+      const sentences = script.steps[action.step]?.say.length ?? 0;
+      if (!Number.isInteger(action.step) || !Number.isInteger(action.sentence)) return state;
+      if (action.sentence < 0 || action.sentence >= sentences) return state;
+      return { status: 'playing', step: action.step, sentence: action.sentence };
+    }
   }
 }

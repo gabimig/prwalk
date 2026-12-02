@@ -128,7 +128,7 @@ Rules:
 
 ## 8. While it plays
 
-The user controls playback in the viewer: play and pause, previous and next step, restart step, and clicking any step. When they write to you:
+The user controls playback in the viewer: play and pause, previous and next step, restart step, clicking any step, and clicking a sentence already said to hear it again from there. When they write to you:
 
 1. Run `prwalk status`. It tells you the step and the exact sentence they were on, and what they did since you last looked. Use it to resolve "this", "that line" or "the previous one".
 2. Decide which of three things they need.

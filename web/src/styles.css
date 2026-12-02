@@ -777,6 +777,26 @@ footer {
   box-shadow: inset 2px 0 0 var(--focus);
   padding-left: 8px;
 }
+/* A sentence already said: a click plays again from it. */
+.log .replay {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.log .replay:hover {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
 .eq {
   display: inline-flex;
   gap: 2px;
@@ -830,7 +850,8 @@ kbd {
 .step:focus-visible,
 .transport button:focus-visible,
 .overlay button:focus-visible,
-.log:focus-visible {
+.log:focus-visible,
+.log .replay:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

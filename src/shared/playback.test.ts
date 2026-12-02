@@ -102,4 +102,27 @@ describe('playback reducer', () => {
     expect(reduce(paused, { type: 'goto', step: 3 }, script)).toBe(paused);
     expect(reduce(paused, { type: 'goto', step: -1 }, script)).toBe(paused);
   });
+
+  it.each([
+    ['playing', at('playing', 2, 1)],
+    ['paused', at('paused', 1, 0)],
+    ['finished', at('finished', 2, 1)],
+  ])('gotoSentence plays that sentence of that step, from %s', (_, from) => {
+    expect(reduce(from, { type: 'gotoSentence', step: 0, sentence: 1 }, script)).toEqual(
+      at('playing', 0, 1),
+    );
+  });
+
+  it('gotoSentence with a step or sentence out of range changes nothing', () => {
+    const paused = at('paused', 0, 1);
+    for (const [step, sentence] of [
+      [3, 0],
+      [-1, 0],
+      [1, 1],
+      [0, -1],
+      [0, 0.5],
+    ] as const) {
+      expect(reduce(paused, { type: 'gotoSentence', step, sentence }, script)).toBe(paused);
+    }
+  });
 });

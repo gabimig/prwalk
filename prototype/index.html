@@ -123,6 +123,7 @@
   .log p { margin: 0 0 4px; font-size: 14px; color: var(--fg-muted); }
   .log p:last-child { margin-bottom: 0; }
   .log p.now { color: var(--fg); }
+  .log p[data-i] { cursor: pointer; }
   body.paused .log { max-height: 40vh; }
   body.paused .log p { color: var(--fg); }
   body.paused .log p.now { box-shadow: inset 2px 0 0 var(--focus); padding-left: 8px; }
@@ -375,7 +376,7 @@ function renderLog() {
   $('log').innerHTML = history.map((h, i) => {
     const head = i === 0 || history[i - 1].step !== h.step || h.sentence === 0
       ? `<h3>Paso ${h.step + 1} · ${esc(STEPS[h.step].label)}</h3>` : '';
-    return head + `<p class="${i === history.length - 1 ? 'now' : ''}">${esc(h.text)}</p>`;
+    return head + `<p data-i="${i}" title="Volver a oír desde esta frase" class="${i === history.length - 1 ? 'now' : ''}">${esc(h.text)}</p>`;
   }).join('');
   $('log').scrollTop = $('log').scrollHeight;
 }
@@ -460,6 +461,17 @@ function goTo(i) {
 }
 
 // ───────────── Eventos ─────────────
+// Una frase del historial: se vuelve a oír desde ella y el historial se corta ahí.
+$('log').onclick = (e) => {
+  const p = e.target.closest('p[data-i]');
+  if (!p) return;
+  const h = history[Number(p.dataset.i)];
+  history.length = Number(p.dataset.i);
+  stopAudio();
+  state.step = h.step; state.sentence = h.sentence;
+  render();
+  setPlaying(true);
+};
 $('pause').onclick = () => setPlaying(!state.playing);
 document.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || $('start')) return;

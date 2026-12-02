@@ -7,16 +7,20 @@ import type { VoiceProvider } from '../voice/voice.js';
 import { AsideQueue, type AsideView } from './aside.js';
 import { sentenceText } from './focus.js';
 
-/** Actions that start a step from its first sentence even if it is the one playing. */
+/**
+ * Actions that start a step (from its first sentence, or from the one chosen) even if it is the
+ * one playing.
+ */
 const JUMPS = new Set<PlaybackAction['type']>([
   'next',
   'prev',
   'goto',
+  'gotoSentence',
   'restartStep',
   'restartAll',
 ]);
 
-/** Whether `type` starts a step over, so the view brings the step's range back into sight. */
+/** Whether `type` starts a step over, so the view brings the range back into sight. */
 export function isJump(type: PlaybackAction['type']): boolean {
   return JUMPS.has(type);
 }
