@@ -78,3 +78,31 @@ test('reloading the page while it plays keeps the step, paused', async ({ page }
   expect(await daemon.playback()).toEqual({ status: 'paused', step: 2, sentence: 0 });
   await expect(page.getByRole('button', { name: 'Empezar' })).toHaveCount(0);
 });
+
+test('clicking a sentence of an earlier step in the history plays again from it', async ({
+  page,
+}) => {
+  const daemon = await startDaemon();
+  await openAndStart(page, daemon, 4);
+  await page.getByRole('button', { name: '5. loginController · fallo y éxito' }).click();
+  await expect(currentStep(page)).toHaveText('6. Configuración', { timeout: 20_000 });
+
+  await page
+    .getByRole('button', { name: 'Y cuando el login va bien, el contador se reinicia.' })
+    .click();
+  await expect(who(page)).toHaveText('Paso 5 de 8 · frase 4 de 5');
+  await page.keyboard.press('Space');
+
+  await expect(who(page)).toHaveText('En pausa · paso 5, frase 4');
+  await expect(page.locator('.file-head')).toContainText('src/auth/loginController.ts');
+  await expect(page.locator('[data-line][data-selected-line]')).toHaveText([
+    '  await limiter.reset(email);',
+  ]);
+  // The history is cut back to that sentence: what came after it is no longer there.
+  await expect(page.locator('.log p').last()).toHaveText(
+    'Y cuando el login va bien, el contador se reinicia.',
+  );
+  await expect(page.locator('.log h3').last()).toHaveText(
+    'Paso 5 · loginController · fallo y éxito',
+  );
+});

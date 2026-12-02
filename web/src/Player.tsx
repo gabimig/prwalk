@@ -18,7 +18,13 @@ import {
   PlaybackEngine,
 } from './playback/engine.js';
 import { cardPaths, pointsAtPaths, sentenceFocus } from './playback/focus.js';
-import { recordAnswer, recordSentence, type TranscriptBlock } from './playback/transcript.js';
+import {
+  canReplay,
+  cutTranscript,
+  recordAnswer,
+  recordSentence,
+  type TranscriptBlock,
+} from './playback/transcript.js';
 import { applySavedChoice, applySavedSpeed, SpeedPicker, VoicePicker } from './VoicePicker.js';
 import { createVoice, voiceFor } from './voice/create.js';
 import { RemoteVoice } from './voice/remote.js';
@@ -152,6 +158,14 @@ export function Player({
     engine.current?.dispatch(action);
   }, []);
   const waiting = state.status === 'idle';
+  // Replaying a line of the history: what was said from it on goes, and is said again.
+  const replay = (block: number, line: number) => {
+    const step = history[block]?.step;
+    const said = history[block]?.lines[line];
+    if (step === undefined || said?.kind !== 'sentence') return;
+    setHistory((blocks) => cutTranscript(blocks, block, line));
+    dispatch({ type: 'gotoSentence', step, sentence: said.sentence });
+  };
 
   useEffect(() => {
     if (waiting) return;
@@ -166,6 +180,13 @@ export function Player({
       // The voice and speed menus, and the file tree, use the arrows and Space themselves.
       if (event.target instanceof HTMLSelectElement) return;
       if (event.target instanceof Element && event.target.closest('[role="tree"]')) return;
+      // Space on a line of the history replays that line, as on any button.
+      if (
+        event.code === 'Space' &&
+        event.target instanceof Element &&
+        event.target.closest('.log button')
+      )
+        return;
       const type = keys[event.code];
       if (type === undefined) return;
       event.preventDefault();
@@ -277,7 +298,13 @@ export function Player({
               </span>
               <span>{whoText(state, aside, script, t)}</span>
             </div>
-            <History history={history} paused={!playing} answering={aside !== null} />
+            <History
+              history={history}
+              script={script}
+              paused={!playing}
+              answering={aside !== null}
+              onReplay={replay}
+            />
           </div>
           <div className="hint">
             <kbd>{t.space}</kbd> {t.pauseHint}
@@ -445,13 +472,18 @@ function Transport({
 
 function History({
   history,
+  script,
   paused,
   answering,
+  onReplay,
 }: {
   history: TranscriptBlock[];
+  script: Script;
   paused: boolean;
   /** Whether the last answer is being said, rather than the last sentence. */
   answering: boolean;
+  /** Plays again from line `line` of block `block`, a sentence of the script. */
+  onReplay: (block: number, line: number) => void;
 }) {
   const t = useTexts();
   const log = useRef<HTMLDivElement>(null);
@@ -474,18 +506,34 @@ function History({
               ? block.lines.length - 1
               : block.lines.findLastIndex((line) => line.kind === 'sentence');
         return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: blocks are only ever appended.
-          <section key={blockIndex}>
+          // biome-ignore lint/suspicious/noArrayIndexKey: blocks are appended, or cut back from the end.
+          <section key={blockIndex} hidden={block.lines.length === 0}>
             <h3>{t.stepHeading(block.step + 1, block.title)}</h3>
             {block.lines.map((line, index) => {
               const now = index === nowIndex;
               return line.kind === 'sentence' ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: lines are only ever appended.
+                // biome-ignore lint/suspicious/noArrayIndexKey: lines are appended, or cut back from the end.
                 <p key={index} className={now ? 'now' : undefined}>
-                  {line.text}
+                  {canReplay(script, block, index) ? (
+                    <button
+                      type="button"
+                      className="replay"
+                      title={t.replayFrom}
+                      onClick={(event) => {
+                        // After a click with the mouse, leave the keyboard to the shortcuts; from
+                        // the keyboard, keep the focus on the line.
+                        if (event.detail > 0) event.currentTarget.blur();
+                        onReplay(blockIndex, index);
+                      }}
+                    >
+                      {line.text}
+                    </button>
+                  ) : (
+                    line.text
+                  )}
                 </p>
               ) : (
-                // biome-ignore lint/suspicious/noArrayIndexKey: lines are only ever appended.
+                // biome-ignore lint/suspicious/noArrayIndexKey: lines are appended, or cut back from the end.
                 <div key={index} className={`answer${now ? ' now' : ''}`}>
                   {line.question !== undefined && <p className="question">{line.question}</p>}
                   <p className="reply">{line.text}</p>

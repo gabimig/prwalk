@@ -313,6 +313,28 @@ describe('pauses between sentences', () => {
     expect(last()?.text).toBe('Empezamos por la clase nueva, LoginRateLimiter.');
   });
 
+  it('gotoSentence during the silence cancels it and says that sentence, read as a jump', () => {
+    const { engine, said, last, reports, eventsSince } = pausedEngine({
+      status: 'paused',
+      step: 1,
+      sentence: 0,
+    });
+    engine.dispatch({ type: 'resume' });
+    last()?.end();
+    const from = reports.length;
+    engine.dispatch({ type: 'gotoSentence', step: 0, sentence: 1 });
+    vi.advanceTimersByTime(5000);
+
+    expect(engine.state).toEqual({ status: 'playing', step: 0, sentence: 1 });
+    expect(said.map(({ text }) => text).slice(1)).toHaveLength(1);
+    expect(last()?.text).toMatch(/^Son cuatro ficheros/);
+    expect(eventsSince(from)).toEqual(['jumped']);
+
+    // The sentence being said, clicked again, is said again from its start.
+    engine.dispatch({ type: 'gotoSentence', step: 0, sentence: 1 });
+    expect(said.map(({ text }) => text).slice(-2)).toEqual([last()?.text, last()?.text]);
+  });
+
   it('waits between the sentences of an answer too', () => {
     const { engine, said, last } = pausedEngine({ status: 'paused', step: 1, sentence: 1 });
     engine.say({ text: 'Sí. Porque el almacén falla.', resume: false });
