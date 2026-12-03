@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ViewerUpdate } from '../../src/shared/protocol.js';
+import { HoverCard } from './HoverCard.js';
 import { useTexts } from './i18n.js';
 
 /** The version whose notice the person hid; a newer one shows again. */
@@ -38,10 +39,10 @@ export function UpdateNotice({ update }: { update: ViewerUpdate | null }) {
         type="button"
         className="update-close"
         aria-label={t.updateDismiss(update.latest)}
-        title={t.updateDismiss(update.latest)}
         onClick={hide}
       >
         ×
+        <HoverCard text={t.updateDismiss(update.latest)} side="below" />
       </button>
       <span className="update-hint" id="update-hint" role="tooltip">
         {t.updateHint}

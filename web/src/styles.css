@@ -1040,3 +1040,67 @@ kbd {
   max-width: 16em;
   cursor: pointer;
 }
+
+/*
+ * The card that says what an icon-only button does (HoverCard): after a short rest of a real
+ * pointer, or at once on keyboard focus. It takes no clicks and is hidden on Escape or a click.
+ */
+:where(button):has(> .hover-card) {
+  position: relative;
+}
+.hover-card {
+  position: absolute;
+  left: 50%;
+  z-index: 30;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 16px));
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font: 12px / 1.4 var(--sans);
+  font-weight: normal;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+  transform: translateX(calc(-50% + var(--card-shift, 0px)));
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.12s,
+    visibility 0s 0.12s;
+}
+.hover-card[data-side="above"] {
+  bottom: calc(100% + 8px);
+}
+.hover-card[data-side="below"] {
+  top: calc(100% + 8px);
+}
+@media (hover: hover) {
+  :hover > .hover-card {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0.4s;
+  }
+}
+:focus-visible > .hover-card {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+[data-card-hidden] > .hover-card {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hover-card {
+    transition: visibility 0s;
+  }
+}
+/* The × of the update notice has its own card: the notice's hint gives way to it. */
+.update:has(.update-close:hover, .update-close:focus-visible) .update-hint {
+  display: none;
+}
