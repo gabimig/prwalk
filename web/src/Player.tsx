@@ -7,6 +7,7 @@ import { buildFileTree } from '../../src/shared/tree.js';
 import type { LiveMessage, LoadedSession, PositionReport } from './connection.js';
 import { FileTree, TreeToggle, useTreeOpen } from './FileTree.js';
 import { FileView } from './FileView.js';
+import { HoverCard } from './HoverCard.js';
 import { useTexts, voiceLabels } from './i18n.js';
 import { hasInteracted } from './interaction.js';
 import type { AsideView } from './playback/aside.js';
@@ -25,6 +26,7 @@ import {
   recordSentence,
   type TranscriptBlock,
 } from './playback/transcript.js';
+import { transportButtons } from './transport.js';
 import { applySavedChoice, applySavedSpeed, SpeedPicker, VoicePicker } from './VoicePicker.js';
 import { createVoice, voiceFor } from './voice/create.js';
 import { RemoteVoice } from './voice/remote.js';
@@ -433,28 +435,22 @@ function Transport({
   onAction: (action: PlaybackAction) => void;
 }) {
   const t = useTexts();
-  const buttons: { type: PlaybackAction['type']; label: string; key?: string; icon: ReactNode }[] =
-    [
-      { type: 'restartAll', label: t.restartAll, icon: ICONS.restartAll },
-      { type: 'prev', label: t.previous, key: '←', icon: ICONS.prev },
-      { type: 'restartStep', label: t.restartStep, key: 'R', icon: ICONS.restartStep },
-      {
-        type: 'toggle',
-        label: playing ? t.pause : t.play,
-        key: t.space,
-        icon: playing ? ICONS.pause : ICONS.play,
-      },
-      { type: 'next', label: t.next, key: '→', icon: ICONS.next },
-    ];
+  const icons: Record<string, ReactNode> = {
+    restartAll: ICONS.restartAll,
+    prev: ICONS.prev,
+    restartStep: ICONS.restartStep,
+    toggle: playing ? ICONS.pause : ICONS.play,
+    next: ICONS.next,
+  };
   return (
     <div className="transport">
-      {buttons.map(({ type, label, key, icon }) => (
+      {transportButtons(t, playing).map(({ type, label, shortcut, card }) => (
         <button
           key={type}
           type="button"
           className={type === 'toggle' ? 'toggle' : undefined}
           aria-label={label}
-          title={key === undefined ? label : `${label} (${key})`}
+          aria-keyshortcuts={shortcut}
           onClick={(event) => {
             // Leave the keyboard to the shortcuts: Space must not click this button again.
             event.currentTarget.blur();
@@ -462,8 +458,9 @@ function Transport({
           }}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true">
-            {icon}
+            {icons[type]}
           </svg>
+          <HoverCard text={card} />
         </button>
       ))}
     </div>

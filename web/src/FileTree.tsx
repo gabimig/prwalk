@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import type { DiffFile } from '../../src/shared/diff.js';
 import { pathTargets, type TreeNode } from '../../src/shared/tree.js';
+import { HoverCard } from './HoverCard.js';
 import { useTexts } from './i18n.js';
 import { scrollBehavior, scrollToShow } from './scroll.js';
 
@@ -307,7 +308,6 @@ export function TreeToggle({ open, onToggle }: { open: boolean; onToggle: () => 
       className="tree-toggle"
       aria-label={label}
       aria-expanded={open}
-      title={label}
       onClick={(event) => {
         event.currentTarget.blur();
         onToggle();
@@ -316,6 +316,7 @@ export function TreeToggle({ open, onToggle }: { open: boolean; onToggle: () => 
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M1.75 1h12.5c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25V2.75C0 1.784.784 1 1.75 1ZM1.5 2.75v10.5c0 .138.112.25.25.25H5v-11H1.75a.25.25 0 0 0-.25.25ZM6.5 13.5h7.75a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25H6.5Z" />
       </svg>
+      <HoverCard text={label} side="below" />
     </button>
   );
 }
