@@ -180,8 +180,7 @@ describe('prwalk daemon lifecycle', processTests, () => {
     expect(prwalk(['focus', 'a.txt', '--lines', '3-4'], { home })).toEqual({
       code: 1,
       stdout: '',
-      stderr:
-        'Lines 3-4 of a.txt are not inside one hunk of the new side. Ranges on the new side: 1-2.\n',
+      stderr: 'Lines 3-4 of a.txt go past its end: it has 2 lines on the new side.\n',
     });
     expect(prwalk(['focus', 'a.txt', '--lines', '2-1'], { home }).stderr).toBe(
       '--lines must be a range like 12-18 or one line like 12, starting at 1, got "2-1".\n',
