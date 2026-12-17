@@ -1,4 +1,4 @@
-import { checkFocus, type DiffIndex } from './diff.js';
+import { checkFocus, type DiffIndex, type FileLengths } from './diff.js';
 import { describePath, type Script } from './script.js';
 import { diffPaths } from './tree.js';
 
@@ -6,9 +6,14 @@ import { diffPaths } from './tree.js';
  * Whether every place a valid script points at can be shown on this diff: each step's focus,
  * each sentence's own range (on the step's file) and each path of a card step. Returns every
  * problem, each prefixed with its position in the script like validateScript's errors; an empty
- * list means the script fits.
+ * list means the script fits. With `lengths`, ranges beyond the diff are checked against the files
+ * read (see checkFocus).
  */
-export function checkScriptAgainstDiff(script: Script, index: DiffIndex): string[] {
+export function checkScriptAgainstDiff(
+  script: Script,
+  index: DiffIndex,
+  lengths?: FileLengths,
+): string[] {
   const errors: string[] = [];
   const paths = diffPaths(index.files);
   script.steps.forEach((step, stepIndex) => {
@@ -31,17 +36,21 @@ export function checkScriptAgainstDiff(script: Script, index: DiffIndex): string
       });
     }
     if (focus === undefined) return;
-    report(['focus'], checkFocus(index, focus));
+    report(['focus'], checkFocus(index, focus, lengths));
     step.say.forEach((sentence, sentenceIndex) => {
       if (typeof sentence === 'string' || sentence.lines === undefined) return;
       const side = sentence.side ?? focus.side;
       report(
         ['say', sentenceIndex, 'lines'],
-        checkFocus(index, {
-          file: focus.file,
-          lines: sentence.lines,
-          ...(side !== undefined && { side }),
-        }),
+        checkFocus(
+          index,
+          {
+            file: focus.file,
+            lines: sentence.lines,
+            ...(side !== undefined && { side }),
+          },
+          lengths,
+        ),
       );
     });
   });

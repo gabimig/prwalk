@@ -180,12 +180,31 @@ describe('prwalk daemon lifecycle', processTests, () => {
     expect(prwalk(['focus', 'a.txt', '--lines', '3-4'], { home })).toEqual({
       code: 1,
       stdout: '',
-      stderr:
-        'Lines 3-4 of a.txt are not inside one hunk of the new side. Ranges on the new side: 1-2.\n',
+      stderr: 'Lines 3-4 of a.txt go past its end: it has 2 lines on the new side.\n',
     });
     expect(prwalk(['focus', 'a.txt', '--lines', '2-1'], { home }).stderr).toBe(
       '--lines must be a range like 12-18 or one line like 12, starting at 1, got "2-1".\n',
     );
+  });
+
+  it('prints a file of the walkthrough with its line numbers, whole or a range of it', () => {
+    const cwd = featureRepo();
+    const home = newHome();
+    prwalk(['open'], { cwd, home });
+
+    expect(prwalk(['file', 'a.txt', '--lines', '2-5'], { home })).toEqual({
+      code: 0,
+      stdout: 'a.txt (new side, lines 2-2 of 2)\n2 two\n',
+      stderr: '',
+    });
+    expect(prwalk(['file', 'a.txt', '--side', 'old'], { home }).stdout).toBe(
+      'a.txt (old side, 1 line)\n1 one\n',
+    );
+    expect(prwalk(['file', 'nope.txt'], { home })).toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'nope.txt does not exist on the new side.\n',
+    });
   });
 
   it('reports a daemon that cannot start because its port is taken', async () => {

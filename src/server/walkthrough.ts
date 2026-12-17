@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebSocket } from 'ws';
 import { checkScriptAgainstDiff } from '../shared/check-script.js';
-import { checkFocus } from '../shared/diff.js';
+import { checkFocus, type FileLengths } from '../shared/diff.js';
 import {
   type AsideReport,
   deriveEvents,
@@ -30,7 +30,14 @@ import {
 } from '../shared/protocol.js';
 import { listSteps, positionAfterReplace, replaceSteps, resolveStep } from '../shared/replace.js';
 import { type Script, validateScript } from '../shared/script.js';
-import type { SessionReply, SessionView } from '../shared/session.js';
+import type { Contents, SessionReply, SessionView } from '../shared/session.js';
+import {
+  ContentError,
+  type ContentReader,
+  lineCount,
+  type ReaderOptions,
+  type Side,
+} from './contents.js';
 import { messageOf, readBody, send, sendJson } from './http.js';
 
 /** The viewer only sends small position reports; anything larger is a misbehaving client. */
@@ -43,7 +50,13 @@ const MAX_EVENTS = 200;
 /** The longest `GET /api/w/<id>/wait` may hold a request; the CLI asks for less and asks again. */
 const MAX_WAIT_MS = 10 * 60 * 1000;
 
-export type Session = SessionView & { patch: string };
+/** A patch has no files to read beyond its lines. */
+export const PATCH_ONLY =
+  'This walkthrough was opened from a patch file: only the lines of the diff can be shown.';
+const NO_CONTENTS =
+  'This walkthrough has nowhere to read whole files from: only the lines of the diff can be shown. Open it again with prwalk open.';
+
+export type Session = SessionView & { patch: string; contents?: Contents | undefined };
 
 /** The loaded script and the last position (and answer) the active viewer reported for it. */
 type Playback = { script: Script; position: PlaybackState; aside: AsideReport | null };
@@ -57,6 +70,8 @@ export type WalkthroughContext = {
   viewerUrl: (id: string) => string;
   /** A number that grows with every call: when the walkthrough was last used. */
   tick: () => number;
+  /** Makes the reader of a walkthrough's whole files. */
+  readContents: (contents: Contents, options: ReaderOptions) => ContentReader;
 };
 
 /**
@@ -82,6 +97,8 @@ export class Walkthrough {
   private readonly waiters = new Set<(closing?: boolean) => void>();
   /** Orders waiting for the next position report. */
   private readonly answerWaiters = new Set<(position: PlaybackState) => void>();
+  /** Reads whole files when a range goes beyond the diff; none for a patch file. */
+  private reader: ContentReader | undefined;
 
   constructor(
     readonly id: string,
@@ -90,6 +107,43 @@ export class Walkthrough {
     private readonly context: WalkthroughContext,
   ) {
     this.lastUsed = context.tick();
+    this.reader = this.makeReader();
+  }
+
+  private makeReader(): ContentReader | undefined {
+    const { contents, index } = this.session;
+    if (contents === undefined) return undefined;
+    const inDiff = (path: string) =>
+      index.files.some((file) => file.path === path || file.oldPath === path);
+    return this.context.readContents(contents, { inDiff });
+  }
+
+  /**
+   * Runs a check of ranges against the diff with the files it needs read: a first pass finds
+   * which files (if any: a range inside a hunk needs none), the second has their lengths.
+   */
+  private async withFiles<T>(check: (lengths?: FileLengths) => T): Promise<T> {
+    const { reader } = this;
+    if (reader === undefined) {
+      return this.session.meta.kind === 'patch' ? check(() => PATCH_ONLY) : check();
+    }
+    const wanted = new Map<string, [string, Side]>();
+    const first = check((path, side) => {
+      wanted.set(`${side}:${path}`, [path, side]);
+      return undefined;
+    });
+    if (wanted.size === 0) return first;
+    const known = new Map<string, number | string>();
+    await Promise.all(
+      [...wanted].map(async ([key, [path, side]]) => {
+        try {
+          known.set(key, lineCount(await reader.read(path, side)));
+        } catch (error) {
+          known.set(key, messageOf(error));
+        }
+      }),
+    );
+    return check((path, side) => known.get(`${side}:${path}`));
   }
 
   get link(): WalkthroughLink {
@@ -122,6 +176,7 @@ export class Walkthrough {
     this.touch();
     if (next.patch === this.session.patch) return false;
     this.session = next;
+    this.reader = this.makeReader();
     this.focus = null;
     this.playback = undefined;
     this.events = [];
@@ -175,6 +230,7 @@ export class Walkthrough {
           meta: session.meta,
           index: session.index,
           viewers: this.viewerCount(),
+          ...(this.reader !== undefined && { contents: true as const }),
           ...(this.playback !== undefined && {
             playback: this.playback.position,
             aside: this.playback.aside,
@@ -182,6 +238,27 @@ export class Walkthrough {
         } satisfies SessionReply);
       case 'GET diff':
         return send(res, 200, 'text/plain; charset=utf-8', session.patch);
+      case 'GET file': {
+        const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+        const path = params.get('path');
+        const side = params.get('side') ?? 'new';
+        if (path === null || (side !== 'new' && side !== 'old')) {
+          return sendJson(res, 400, { error: 'give a path, and a side that is new or old' });
+        }
+        if (this.reader === undefined) {
+          const error = session.meta.kind === 'patch' ? PATCH_ONLY : NO_CONTENTS;
+          return sendJson(res, 409, { error });
+        }
+        // The old side of a renamed file is under its old path.
+        const renamed = session.index.files.find((file) => file.path === path)?.oldPath;
+        try {
+          const text = await this.reader.read(side === 'old' ? (renamed ?? path) : path, side);
+          return send(res, 200, 'text/plain; charset=utf-8', text);
+        } catch (error) {
+          if (!(error instanceof ContentError)) throw error;
+          return sendJson(res, error.status, { error: error.message });
+        }
+      }
       case 'GET script':
         if (this.playback === undefined) return sendJson(res, 404, { error: 'no script' });
         return sendJson(res, 200, this.playback.script);
@@ -196,7 +273,9 @@ export class Walkthrough {
         }
         const result = validateScript(input);
         const errors = result.ok
-          ? checkScriptAgainstDiff(result.script, session.index)
+          ? await this.withFiles((lengths) =>
+              checkScriptAgainstDiff(result.script, session.index, lengths),
+            )
           : result.errors;
         if (!result.ok || errors.length > 0) return sendJson(res, 422, { errors });
         this.playback = { script: result.script, position: initialPlayback, aside: null };
@@ -227,7 +306,9 @@ export class Walkthrough {
           return sendJson(res, 400, { error: `invalid focus: ${messageOf(error)}` });
         }
         if (requested != null) {
-          const problem = checkFocus(session.index, requested);
+          const problem = await this.withFiles((lengths) =>
+            checkFocus(session.index, requested, lengths),
+          );
           if (problem !== undefined) return sendJson(res, 422, { error: problem });
         }
         this.focus =
@@ -290,8 +371,11 @@ export class Walkthrough {
         } catch (error) {
           return sendJson(res, 400, { error: `invalid answer: ${messageOf(error)}` });
         }
-        if (request.focus !== undefined) {
-          const problem = checkFocus(session.index, request.focus);
+        const { focus: asked } = request;
+        if (asked !== undefined) {
+          const problem = await this.withFiles((lengths) =>
+            checkFocus(session.index, asked, lengths),
+          );
           if (problem !== undefined) return sendJson(res, 422, { error: problem });
         }
         const viewer = this.activeViewer();
@@ -336,7 +420,9 @@ export class Walkthrough {
             ],
           });
         }
-        const result = replaceSteps(playback.script, from, request.steps, session.index);
+        const result = await this.withFiles((lengths) =>
+          replaceSteps(playback.script, from, request.steps, session.index, lengths),
+        );
         if (!result.ok) return sendJson(res, 422, { errors: result.errors });
         playback.script = result.script;
         playback.position = positionAfterReplace(playback.position, from, result.script);

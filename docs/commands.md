@@ -14,6 +14,7 @@ Every command prints short plain text; add `--json` for the same as JSON. `prwal
 | `prwalk list`                         | Lists the walkthroughs open, with their id, playback and URL.                                                                                           |
 | `prwalk close`                        | Closes a walkthrough; the daemon keeps running with the others.                                                                                         |
 | `prwalk diff [--file <path>]`         | Lists the files and hunks, or prints one file with old and new line numbers.                                                                            |
+| `prwalk file <path>`                  | Prints a whole file with line numbers, even one the diff does not touch (`--lines`, `--side old`). Not for a patch file.                                 |
 | `prwalk validate <file>`              | Checks a script without loading it.                                                                                                                     |
 | `prwalk play <file>`                  | Checks a script against the diff and loads it into the viewer; `--clear` unloads it.                                                                    |
 | `prwalk status`                       | Says where the playback is, the sentence being said, and what happened since the last look.                                                             |
@@ -22,7 +23,7 @@ Every command prints short plain text; add `--json` for the same as JSON. `prwal
 | `prwalk goto <step>`                  | Jumps to a step, by id or number.                                                                                                                       |
 | `prwalk say <text>`                   | Answers a question out loud, aside from the script, optionally showing code (`--file`, `--lines`).                                                      |
 | `prwalk replace --from <step> <file>` | Replaces the steps from one on with new ones.                                                                                                           |
-| `prwalk focus <file> --lines <a-b>`   | Shows a range of the diff when no script is loaded.                                                                                                     |
+| `prwalk focus <file> --lines <a-b>`   | Shows a range of code when no script is loaded: in the diff, around it, or in another file.                                                             |
 | `prwalk voice`                        | Says which voice the viewer uses and whether you have chosen one.                                                                                       |
 | `prwalk voice use <browser \| file>`  | Chooses the browser's voices or a voice adapter (`--option key=value` for its options).                                                                 |
 | `prwalk voice list`                   | Lists the local voices PRWalk can install, with their size and licences, and which are installed.                                                       |
@@ -42,7 +43,7 @@ The daemon holds up to eight walkthroughs at once, each at its own address, `htt
 
 `http://127.0.0.1:4517/` goes to the walkthrough when there is only one, and lists them otherwise. With more than one open, the header of each page links to the others.
 
-Every command about a walkthrough (`diff`, `play`, `focus`, `status`, `wait`, `pause`, `resume`, `goto`, `say`, `replace`, `close`) takes `--session <id>`, or the variable `PRWALK_SESSION`; the option wins. With only one open, neither is needed. With several and none named, the command fails and lists them: it never guesses. `prwalk status` alone then lists them, one line each.
+Every command about a walkthrough (`diff`, `file`, `play`, `focus`, `status`, `wait`, `pause`, `resume`, `goto`, `say`, `replace`, `close`) takes `--session <id>`, or the variable `PRWALK_SESSION`; the option wins. With only one open, neither is needed. With several and none named, the command fails and lists them: it never guesses. `prwalk status` alone then lists them, one line each.
 
 ## Try it without an agent
 

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
@@ -6,10 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import example from '../../test/fixtures/example-script.json' with { type: 'json' };
-import { tempDir } from '../../test/git-repo.js';
+import { git, repo, tempDir } from '../../test/git-repo.js';
 import { buildDiffIndex } from '../shared/diff.js';
 import type { ServerMessage } from '../shared/protocol.js';
 import type { SessionInput } from '../shared/session.js';
+import { createContentReader } from './contents.js';
 import { type RunningServer, type ServerOptions, startServer } from './server.js';
 
 const patch = readFileSync(new URL('../../test/fixtures/sample.diff', import.meta.url), 'utf8');
@@ -175,6 +177,118 @@ describe('daemon server', () => {
     } finally {
       blocker.close();
     }
+  });
+});
+
+describe('code beyond the diff', () => {
+  /**
+   * Local changes to a repository whose f.txt has 20 lines, the tenth changed in the working
+   * tree (one hunk, lines 7-13), opened with where to read its files.
+   */
+  function localChanges(): SessionInput {
+    const dir = repo();
+    const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
+    writeFileSync(join(dir, 'f.txt'), `${lines.join('\n')}\n`);
+    git(dir, 'add', 'f.txt');
+    git(dir, 'commit', '-qm', 'f');
+    const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+    lines[9] = 'line ten';
+    writeFileSync(join(dir, 'f.txt'), `${lines.join('\n')}\n`);
+    const diff = execFileSync('git', ['diff', '--src-prefix=a/', '--dst-prefix=b/', base], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    return { ...input, patch: diff, contents: { kind: 'local', root: dir, base } };
+  }
+  const patchFile: SessionInput = {
+    meta: { kind: 'patch', title: 'sample', headRef: '', baseRef: '' },
+    key: '/fixtures/sample.diff',
+    patch,
+  };
+  const PATCH_ONLY =
+    'This walkthrough was opened from a patch file: only the lines of the diff can be shown.';
+
+  it('serves a whole file of the walkthrough, and says why it cannot', async () => {
+    const running = await start();
+    // Opened first from a patch with nowhere to read files, then again with somewhere.
+    await putSession(running, input);
+    await putSession(running, localChanges());
+    await putSession(running, patchFile);
+
+    const old = await call(running, 'GET', `${W}/file?path=f.txt&side=old`);
+    expect(old).toMatchObject({ status: 200, type: 'text/plain; charset=utf-8' });
+    expect(old.body.split('\n')[9]).toBe('line 10');
+    expect(JSON.parse((await call(running, 'GET', `${W}/session`)).body).contents).toBe(true);
+    expect(await call(running, 'GET', `${W}/file?path=nope.txt`)).toMatchObject({
+      status: 422,
+      body: JSON.stringify({ error: 'nope.txt does not exist on the new side.' }),
+    });
+    expect(await call(running, 'GET', '/api/w/sample/file?path=src/limit.ts')).toMatchObject({
+      status: 409,
+      body: JSON.stringify({ error: PATCH_ONLY }),
+    });
+  });
+
+  it('shows a focus beyond the hunks if the file has those lines, and says how many it has if not', async () => {
+    const running = await start();
+    await putSession(running, localChanges());
+    await putSession(running, patchFile);
+
+    expect((await postFocus(running, { file: 'f.txt', lines: [1, 20] })).status).toBe(200);
+    expect((await postFocus(running, { file: 'a.txt', lines: [1, 1] })).status).toBe(200);
+    expect(await postFocus(running, { file: 'f.txt', lines: [15, 25] })).toMatchObject({
+      status: 422,
+      body: JSON.stringify({
+        error: 'Lines 15-25 of f.txt go past its end: it has 20 lines on the new side.',
+      }),
+    });
+    expect(JSON.parse((await postFocus(running, { file: 'b.txt', lines: [1, 1] })).body)).toEqual({
+      error:
+        '"b.txt" is not in the diff. Files in the diff: f.txt. b.txt does not exist on the new side.',
+    });
+    const onPatch = await call(running, 'POST', '/api/w/sample/focus', {
+      body: JSON.stringify({ focus: { file: 'src/limit.ts', lines: [7, 9] } }),
+      token: TOKEN,
+    });
+    expect(JSON.parse(onPatch.body).error).toBe(
+      `Lines 7-9 of src/limit.ts are not inside one hunk of the new side. Ranges on the new side: 1-5, 12-16. ${PATCH_ONLY}`,
+    );
+  });
+
+  it('reads a file only for ranges beyond the diff, once for all of them', async () => {
+    const reads: string[] = [];
+    const running = await start({
+      readContents: (contents, options) => {
+        const reader = createContentReader(contents, options);
+        return {
+          read: (path, side) => {
+            reads.push(`${side}:${path}`);
+            return reader.read(path, side);
+          },
+        };
+      },
+    });
+    await putSession(running, localChanges());
+    const script = (focus: [number, number], sentence: [number, number]) => ({
+      version: 1,
+      lang: 'en',
+      level: 'full',
+      steps: [
+        {
+          id: 'f',
+          title: 'f.txt',
+          focus: { file: 'f.txt', lines: focus },
+          say: ['The change.', { text: 'Around it.', lines: sentence }],
+        },
+      ],
+    });
+    const put = (body: unknown) =>
+      call(running, 'PUT', `${W}/script`, { body: JSON.stringify(body), token: TOKEN });
+
+    expect((await put(script([8, 12], [9, 11]))).status).toBe(200);
+    expect(reads).toEqual([]);
+    expect((await put(script([1, 20], [2, 3]))).status).toBe(200);
+    expect(reads).toEqual(['new:f.txt']);
   });
 });
 

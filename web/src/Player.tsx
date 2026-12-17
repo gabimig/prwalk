@@ -6,7 +6,7 @@ import type { Card, Script } from '../../src/shared/script.js';
 import { buildFileTree } from '../../src/shared/tree.js';
 import type { LiveMessage, LoadedSession, PositionReport } from './connection.js';
 import { FileTree, TreeToggle, useTreeOpen } from './FileTree.js';
-import { FileView } from './FileView.js';
+import { FileView, RepoFileView } from './FileView.js';
 import { HoverCard } from './HoverCard.js';
 import { useTexts, voiceLabels } from './i18n.js';
 import { hasInteracted } from './interaction.js';
@@ -271,15 +271,27 @@ export function Player({
               card={step.card}
               lit={light?.sentence ? light.paths[0] : undefined}
             />
+          ) : shown ? (
+            <FileView
+              key={shown.file.path}
+              file={shown.file}
+              metadata={shown.metadata}
+              focus={opened === null ? focus : undefined}
+              note={showsAnswer || opened !== null ? undefined : step?.note}
+              label={showsAnswer && opened === null ? t.answer : undefined}
+              readFile={session.readFile}
+            />
           ) : (
-            shown && (
-              <FileView
-                key={shown.file.path}
-                file={shown.file}
-                metadata={shown.metadata}
-                focus={opened === null ? focus : undefined}
-                note={showsAnswer || opened !== null ? undefined : step?.note}
-                label={showsAnswer && opened === null ? t.answer : undefined}
+            focus &&
+            session.readFile && (
+              // A file the diff does not touch.
+              <RepoFileView
+                key={focus.file}
+                path={focus.file}
+                readFile={session.readFile}
+                focus={focus}
+                note={showsAnswer ? undefined : step?.note}
+                label={showsAnswer ? t.answer : undefined}
               />
             )
           )}

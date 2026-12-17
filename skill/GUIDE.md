@@ -25,6 +25,7 @@ Never ask again once they have chosen. `prwalk voice list` shows the installable
 
 - `prwalk diff` lists the files with their status, size and line ranges.
 - `prwalk diff --file <path>` prints one file with the old and new line numbers in front of each line. Take line ranges from here; never count lines by hand.
+- `prwalk file <path> [--lines <a-b>] [--side old]` prints a whole file with its line numbers, even one the diff does not touch, as the viewer shows it (the PR's head, or the working tree for local changes). Use it for ranges beyond the diff; it works without the branch on disk. Not for a walkthrough opened with `--patch`.
 - Read the PR title and description if there is one (`gh pr view <pr>`), and read the surrounding code in the repository when you need it to explain why something is done.
 
 Work out, for yourself: what problem this solves, which piece is the core of the change, what calls it, and what a reviewer most needs to look at.
@@ -54,7 +55,7 @@ Not alphabetical, and not the order of the diff. A good default:
 5. A tests card: what is covered, at a high level, and what is not.
 6. A closing card inviting questions.
 
-Split a large file into several steps, one idea each. One step shows one range of one file, and a range cannot cross from one hunk into the next: when what you want to show sits in two hunks, make two steps.
+Split a large file into several steps, one idea each. One step shows one range of one file. Keep ranges on the diff by default: when what you want to show sits in two hunks, make two steps. A range may still cover code around the change, or a file the diff does not touch, when seeing it helps to understand the change, not as a habit.
 
 ## 5. Write narration for the ear
 
@@ -115,7 +116,7 @@ Rules:
 
 - Each step has an `id` (lowercase letters, digits and hyphens, unique), a short `title` for the step strip, and `say`.
 - Each step has exactly one of `focus` (code) or `card` (no code).
-- `focus.lines` is `[first, last]`, inclusive, in the numbering of `prwalk diff --file`, and must lie inside one hunk. Line numbers are of the new version of the file; add `"side": "old"` to point at deleted lines.
+- `focus.lines` is `[first, last]`, inclusive, in the numbering of `prwalk diff --file` (or `prwalk file` beyond the diff). Line numbers are of the new version of the file; add `"side": "old"` to point at deleted lines. A range outside the hunks has to exist in the file; a file outside the diff only has the new side. A walkthrough opened with `--patch` only shows ranges inside one hunk.
 - `note` is an optional short label shown next to the file name. Focus steps only.
 - A sentence may be an object with its own `lines` to narrow the highlight while it is spoken. Keep it inside the step's own range. Focus steps only.
 - In a card step, an item and a sentence may have a `path`: a folder or a file of the diff, from the root of the repository, with `/` and no trailing slash (`"src/auth"`). While the card plays, the file tree lights the paths of its items; while a sentence with a `path` is said, it lights that one alone and marks the item with the same `path`. A folder counts if it holds at least one changed file; a renamed file answers to its old path too. Card steps only: the file of a focus step lights up in the tree on its own.
@@ -144,11 +145,13 @@ prwalk say "The counter expires by itself, fifteen minutes after the first failu
 ```
 
 - `--question` is their question as you understood it; it is shown above your answer in the history.
-- `--file` and `--lines` show any code in the diff while you answer. Leave them out if no code is needed. To "what is in this folder?", show the most representative file of that folder.
+- `--file` and `--lines` show code while you answer: from the diff, around it, or from another file of the repository. Leave them out if no code is needed. To "what is in this folder?", show the most representative file of that folder.
 - Write the answer for the ear, like the narration, in the user's language, and `--question` too. Keep it to two to four sentences; they can ask again.
 - After the answer the viewer stays paused so they can follow up. Add `--resume` only if they asked you to carry on.
 - The command returns at once and suggests `prwalk wait`. You do not need it: reply in the chat and end your turn.
 - Also give the answer briefly in the chat, so it is there in writing.
+
+**More code.** "Show me the whole method", "more of this file": `prwalk say` (or `prwalk focus` with no script) with `--file` and `--lines` covering the whole range; the changed lines stay coloured inside it. "Where is this decided?": the same with the file that decides it, even if the diff does not touch it. Get the numbers from `prwalk file <path>` first. The user can also open up the lines around a change in the viewer themselves.
 
 **Navigation.** "Go back to the controller", "continue", "stop": `prwalk goto <step id or number>`, `prwalk resume`, `prwalk pause`.
 

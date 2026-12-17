@@ -1,4 +1,4 @@
-import { type FileDiffMetadata, processFile } from '@pierre/diffs';
+import { type FileDiffMetadata, hydratePartialDiff, processFile } from '@pierre/diffs';
 import type { Focus } from './script.js';
 
 /**
@@ -59,8 +59,11 @@ export function buildDiffIndex(patch: string): DiffIndex {
 /** The lines of one file in the diff, numbered on both sides, or undefined if it is not there. */
 export function fileDiffLines(patch: string, path: string): DiffLinesHunk[] | undefined {
   const found = parseDiff(patch).find(({ file }) => file.path === path);
-  if (found === undefined) return undefined;
-  const { metadata } = found;
+  return found === undefined ? undefined : diffLines(found.metadata);
+}
+
+/** The lines of each hunk of a parsed file, numbered on both sides. */
+export function diffLines(metadata: FileDiffMetadata): DiffLinesHunk[] {
   return metadata.hunks.map((hunk) => {
     const lines: DiffLine[] = [];
     let oldNumber = hunk.deletionStart;
@@ -88,11 +91,129 @@ export function fileDiffLines(patch: string, path: string): DiffLinesHunk[] | un
   });
 }
 
+/** Both sides of a file, whole; null for a side the file does not have. */
+export type FileSides = { old: string | null; new: string | null };
+
+/**
+ * The parsed file of a patch with the whole files behind it, so the viewer can show the lines
+ * between hunks. The hunks, and so every line number, stay the patch's: nothing is diffed again.
+ * Files that already come whole in the patch (added, deleted) are returned as they are. Throws
+ * if the files do not match the patch, for instance because the working tree changed since.
+ */
+export function completeDiff(metadata: FileDiffMetadata, sides: FileSides): FileDiffMetadata {
+  const { type } = metadata;
+  if (
+    !metadata.isPartial ||
+    (type !== 'change' && type !== 'rename-changed' && type !== 'rename-pure')
+  ) {
+    return metadata;
+  }
+  const file = (contents: string | null, side: string) => {
+    if (contents === null) throw new Error(`${metadata.name} has no ${side} side to complete.`);
+    return { name: metadata.name, contents };
+  };
+  const full =
+    type === 'rename-pure'
+      ? hydratePartialDiff('clone', metadata, { oldFile: null, newFile: file(sides.new, 'new') })
+      : hydratePartialDiff('clone', metadata, {
+          oldFile: file(sides.old, 'old'),
+          newFile: file(sides.new, 'new'),
+        });
+  if (JSON.stringify(diffLines(full)) !== JSON.stringify(diffLines(metadata))) {
+    throw new Error(`${metadata.name} has changed since the diff was taken.`);
+  }
+  return full;
+}
+
+/** Which side of which file has to be read to show a focus. */
+export type ContentsNeeded = { path: string; side: 'new' | 'old' };
+
+/**
+ * The file to read (and on which side) to show `focus` beyond the lines of the diff: undefined
+ * when its range is inside one hunk, or when reading would not help (a binary file, the missing
+ * side of an added or deleted file, which come whole in the diff anyway, or the old side of a
+ * file the diff does not touch). The old side of a renamed file is read under its old path.
+ */
+export function contentsNeeded(index: DiffIndex, focus: Focus): ContentsNeeded | undefined {
+  if (checkFocus(index, focus) === undefined) return undefined;
+  const side = focus.side ?? 'new';
+  const file = index.files.find((candidate) => candidate.path === focus.file);
+  if (file === undefined) return side === 'new' ? { path: focus.file, side } : undefined;
+  if (file.binary || (file.status !== 'modified' && file.status !== 'renamed')) return undefined;
+  return { path: side === 'old' ? (file.oldPath ?? file.path) : file.path, side };
+}
+
+/**
+ * How many lines a file has on a side, once read: a number, or a sentence saying why it cannot
+ * be read. Undefined when it has not been read.
+ */
+export type FileLengths = (path: string, side: 'new' | 'old') => number | string | undefined;
+
 /**
  * Whether `focus` can be shown: its file is in the diff and the whole range falls inside one hunk
  * of its side (new by default). Returns the reason it cannot, naming the ranges that can.
+ *
+ * With `lengths`, the files read for the walkthrough (see contentsNeeded), a range outside the
+ * hunks, or in a file the diff does not touch, is shown if it fits in the file.
  */
-export function checkFocus(index: DiffIndex, focus: Focus): string | undefined {
+export function checkFocus(
+  index: DiffIndex,
+  focus: Focus,
+  lengths?: FileLengths,
+): string | undefined {
+  const problem = checkInHunk(index, focus);
+  if (problem === undefined || lengths === undefined) return problem;
+  const needed = contentsNeeded(index, focus);
+  const length = needed && lengths(needed.path, needed.side);
+  if (needed === undefined || length === undefined) return problem;
+  if (typeof length === 'string') return `${problem}${problem.endsWith('.') ? '' : '.'} ${length}`;
+  const [start, end] = focus.lines;
+  if (end <= length) return undefined;
+  return `Lines ${start}-${end} of ${focus.file} go past its end: it has ${length} lines on the ${needed.side} side.`;
+}
+
+/**
+ * Where a range of one side that is not all inside the hunks has to be opened up to be seen
+ * whole: for each gap between hunks it crosses (the one past the last hunk is number
+ * `hunks.length`), how many lines to reveal and from where: `up` from the top of the gap (just
+ * after the hunk above, or the start of the file), `down` from its bottom (just before the hunk
+ * below). `total` is how many lines the file has on that side.
+ */
+export function expansionsFor(
+  hunks: DiffHunk[],
+  side: 'new' | 'old',
+  [start, end]: [number, number],
+  total: number,
+): { hunk: number; direction: 'up' | 'down'; lines: number }[] {
+  const expansions: { hunk: number; direction: 'up' | 'down'; lines: number }[] = [];
+  let previousLast = 0;
+  for (let index = 0; index <= hunks.length; index++) {
+    const hunk = hunks[index];
+    const [first, count] =
+      hunk === undefined
+        ? [total + 1, 0]
+        : side === 'new'
+          ? [hunk.newStart, hunk.newLines]
+          : [hunk.oldStart, hunk.oldLines];
+    // A hunk with no lines on this side sits just after line `first`.
+    const gapEnd = count === 0 && hunk !== undefined ? first : first - 1;
+    const gapStart = previousLast + 1;
+    previousLast = count === 0 ? first : first + count - 1;
+    const from = Math.max(start, gapStart);
+    const to = Math.min(end, gapEnd);
+    if (from > to) continue;
+    const up = to - gapStart + 1;
+    const down = gapEnd - from + 1;
+    expansions.push(
+      hunk !== undefined && down <= up
+        ? { hunk: index, direction: 'down', lines: down }
+        : { hunk: index, direction: 'up', lines: up },
+    );
+  }
+  return expansions;
+}
+
+function checkInHunk(index: DiffIndex, focus: Focus): string | undefined {
   const file = index.files.find((candidate) => candidate.path === focus.file);
   if (file === undefined) {
     const paths = index.files.map((candidate) => candidate.path).join(', ');
