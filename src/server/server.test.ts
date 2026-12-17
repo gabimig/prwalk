@@ -210,6 +210,8 @@ describe('code beyond the diff', () => {
 
   it('serves a whole file of the walkthrough, and says why it cannot', async () => {
     const running = await start();
+    // Opened first from a patch with nowhere to read files, then again with somewhere.
+    await putSession(running, input);
     await putSession(running, localChanges());
     await putSession(running, patchFile);
 
