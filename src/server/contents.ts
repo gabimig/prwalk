@@ -137,7 +137,9 @@ function localReader(
   { root, base }: Extract<Contents, { kind: 'local' }>,
   { inDiff, env }: ReaderOptions,
 ): Read {
-  const git = (...args: string[]) => run('git', ['-C', root, ...args], env);
+  // In English whatever the user's language, so its messages can be told apart.
+  const git = (...args: string[]) =>
+    run('git', ['-C', root, ...args], { ...(env ?? process.env), LC_ALL: 'C' });
   return async (path, side) => {
     if (side === 'old') {
       const result = await git('cat-file', 'blob', `${base}:${path}`);
