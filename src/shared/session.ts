@@ -56,11 +56,13 @@ export type SessionInput = z.infer<typeof sessionInputSchema>;
 export type SessionView = { meta: SessionMeta; index: DiffIndex };
 
 /**
- * `GET /api/w/<id>/session` also says how many viewers are connected and, only while a script is
- * loaded, the last playback position the active viewer reported and the answer it is saying.
+ * `GET /api/w/<id>/session` also says how many viewers are connected, whether whole files can be
+ * read (`GET /api/w/<id>/file`) and, only while a script is loaded, the last playback position
+ * the active viewer reported and the answer it is saying.
  */
 export type SessionReply = SessionView & {
   viewers: number;
+  contents?: true;
   playback?: PlaybackState;
   aside?: AsideReport | null;
 };
