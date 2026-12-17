@@ -106,3 +106,30 @@ test('clicking a sentence of an earlier step in the history plays again from it'
     'Paso 5 · loginController · fallo y éxito',
   );
 });
+
+test('pausing keeps the height of the history, and its button expands and collapses it', async ({
+  page,
+}) => {
+  const daemon = await startDaemon();
+  await openAndStart(page, daemon, 40);
+  // Enough said to fill the box at its usual height.
+  await expect.poll(() => page.locator('.log p').count(), { timeout: 20_000 }).toBeGreaterThan(7);
+  const log = page.locator('.log');
+  const height = async () => (await log.boundingBox())?.height ?? 0;
+  const playing = await height();
+
+  await page.keyboard.press('Space');
+  await expect(who(page)).toContainText('En pausa');
+  expect(await height()).toBe(playing);
+
+  const expand = page.getByRole('button', { name: 'Ampliar el historial' });
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expand.click();
+  const collapse = page.getByRole('button', { name: 'Reducir el historial' });
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(height).toBeGreaterThan(playing);
+
+  await collapse.click();
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(height).toBe(playing);
+});
