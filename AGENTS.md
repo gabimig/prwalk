@@ -13,6 +13,7 @@ Planning docs (in Spanish) live in `docs/plan/`: start with `docs/plan/ESTADO.md
 - **Scripted but live:** the agent prepares the whole script up front and the page plays it with no gaps. The agent can still answer questions, jump, or rewrite the remaining steps at any time.
 - **Controls in the page:** play/pause, previous step, next step, restart step, restart walkthrough, clickable step strip, and a sentence of the history clicked to play again from it. Shortcuts: Space, ←, →, R. Everything else (questions, "skip this", "more detail") goes through the agent's chat. No text box and no microphone in the page.
 - **History panel:** everything said so far, grouped by step, scrollable; it grows while paused. Replaying a sentence from it cuts the history back to that sentence.
+- **Code around a change:** a focus (of a step, a sentence, `prwalk focus` or `prwalk say`) may cover any range of a file, around the hunks or in a file the PR does not touch; the viewer opens up the lines it needs and the changed lines keep their colour. The person can open up the lines between hunks in the page. The daemon reads whole files only when needed (`gh` for a PR, git and the working tree for local changes); a walkthrough of a patch file shows only the diff.
 - **File tree:** the changed files, by folder, always on the left of the diff (a button hides it; hidden by default below 720 px). The file being explained is marked. Card steps may point at folders or files (`path` on an item or a sentence) and the tree lights them while they are named.
 - **Voice:** spoken by the page, not by the agent, with a silence after each sentence and a longer one between steps. Local by default: the browser's Web Speech API. Any other engine plugs in as a voice adapter (an ES module the daemon loads from the path in `config.json`); a cloud voice only if the user plugs in their own adapter for one. The narration language is the language the user speaks to the agent.
 - **Agent-agnostic:** a small skill plus the CLI. No MCP server. The skill stub must stay tiny; the full guide is printed by the CLI.
@@ -28,7 +29,8 @@ One npm package, ESM, TypeScript strict, Node >= 22, pnpm.
 ```
 src/shared/   Pure TypeScript, no Node or browser APIs; imported by everything else.
   script.ts        Script schema and validation (zod).
-  diff.ts          Diff index (files, hunks, line ranges) and focus checks, on @pierre/diffs.
+  diff.ts          Diff index (files, hunks, line ranges) and focus checks, on @pierre/diffs; a
+                   diff completed with whole files, and which gaps a range opens up.
   check-script.ts  A script checked against the diff (ranges and card paths).
   tree.ts          The changed files as a folder tree, and the rows a path in a script lights.
   playback.ts      The playback reducer: what start, pause, next, goto... do.
@@ -44,6 +46,9 @@ src/server/   The local daemon.
                    idle time.
   walkthrough.ts   One walkthrough: its session, focus, script, last reported position, active
                    viewer, event log and the requests waiting on it (/api/w/<id>/...).
+  contents.ts      Whole files of a walkthrough, read when a range goes beyond the diff: gh api
+                   for a PR, git and the working tree for local changes (tracked files inside
+                   the repository only, 1 MiB at most, no binaries), kept while it is open.
   http.ts          Reading bodies and sending replies.
   adapter.ts       Voice adapters: loading and checking one, and running its syntheses (one at
                    a time, with a timeout and a cache).
@@ -55,7 +60,7 @@ src/server/   The local daemon.
 src/cli/      The `prwalk` binary. Thin: parses arguments, starts the daemon if needed, talks
               to it over HTTP, prints results.
   index.ts         Commands and options (commander).
-  session-commands.ts  open, list, close, diff, play, focus, status, stop.
+  session-commands.ts  open, list, close, diff, file, play, focus, status, stop.
   session-select.ts    Which walkthrough a command is for: --session, PRWALK_SESSION, the only
                        one open, or an error listing them.
   live-commands.ts     pause, resume, goto, say, replace, wait.
@@ -76,7 +81,8 @@ web/          Viewer (Vite + React), built into dist/web and served by the daemo
   connection.ts    WebSocket and API calls to the daemon, for the walkthrough of the page's
                    address (/w/<id>), or only the list at /.
   App.tsx, Player.tsx, FileView.tsx, FileTree.tsx, VoicePicker.tsx   The page; FileView
-                   renders with @pierre/diffs, FileTree is the file tree on the left.
+                   renders with @pierre/diffs (a file of the diff, opened up with whole files,
+                   or one the diff does not touch), FileTree is the file tree on the left.
   Walkthroughs.tsx The list of walkthroughs open (at /, and for one not open) and the header's
                    links to the others.
   playback/        PlaybackEngine (runs the shared reducer with a voice, and the pauses), the
@@ -98,7 +104,7 @@ test/         Fixtures shared by the test suites, and the Playwright browser tes
 
 Who owns what:
 
-- **The daemon owns the walkthroughs, and each its script and diff.** The CLI never talks to the browser directly. Every route of one walkthrough carries its id (`/api/w/<id>/script`); its messages go only to its viewers (`/ws/<id>`); the list, the voice and the version go to every viewer.
+- **The daemon owns the walkthroughs, and each its script, diff and whole files.** The CLI never talks to the browser directly. Every route of one walkthrough carries its id (`/api/w/<id>/script`); its messages go only to its viewers (`/ws/<id>`); the list, the voice and the version go to every viewer. `prwalk open` only says where whole files can be read from (`contents`: a PR's repository and commits, or a local repository and base commit); the daemon reads one the first time a range or the viewer needs it (`GET /api/w/<id>/file`), never on open.
 - **The CLI decides which walkthrough, never the daemon:** `--session`, else `PRWALK_SESSION`, else the only one open, else an error that lists them (`src/cli/session-select.ts`).
 - **The browser owns the playback clock**, because only it knows when a sentence finished speaking. It reports its position (step, sentence, playing or paused) to the daemon over the WebSocket, and the daemon answers `prwalk status` from the last report.
 - **Playback rules live in `src/shared`** as a pure reducer, so the browser and the tests share one definition of what "next", "pause" or "sentence ended" do.
@@ -108,7 +114,7 @@ Who owns what:
 
 ## Commands
 
-`prwalk open [pr | --base <ref> | --patch <file>]`, `list`, `close`, `diff [--file <path>]`, `validate <file>`, `play <file> | --clear`, `focus <file> --lines <a-b> | --clear`, `status`, `wait`, `pause`, `resume`, `goto <step>`, `say <text> [--question] [--file --lines] [--resume]`, `replace --from <step> <file>`, `voice`, `voice list`, `voice install <name> [--option k=v]`, `voice remove <name>`, `voice use <browser | adapter> [--option k=v]`, `voice test [text] [--lang] [--out]`, `voice guide`, `skill`, `skill install [--dir]`, `preferences [--path | --reset]`, `update [--check]`, `stop`, and the internal `daemon`. The commands about one walkthrough (`diff`, `play`, `focus`, `status`, `wait`, `pause`, `resume`, `goto`, `say`, `replace`, `close`) take `--session <id>`. Every command but `skill`, `voice guide` and `daemon` takes `--json`; `prwalk <command> --help` has the details. `docs/commands.md` has a one-line description of each.
+`prwalk open [pr | --base <ref> | --patch <file>]`, `list`, `close`, `diff [--file <path>]`, `file <path> [--lines <a-b>] [--side old]`, `validate <file>`, `play <file> | --clear`, `focus <file> --lines <a-b> | --clear`, `status`, `wait`, `pause`, `resume`, `goto <step>`, `say <text> [--question] [--file --lines] [--resume]`, `replace --from <step> <file>`, `voice`, `voice list`, `voice install <name> [--option k=v]`, `voice remove <name>`, `voice use <browser | adapter> [--option k=v]`, `voice test [text] [--lang] [--out]`, `voice guide`, `skill`, `skill install [--dir]`, `preferences [--path | --reset]`, `update [--check]`, `stop`, and the internal `daemon`. The commands about one walkthrough (`diff`, `file`, `play`, `focus`, `status`, `wait`, `pause`, `resume`, `goto`, `say`, `replace`, `close`) take `--session <id>`. Every command but `skill`, `voice guide` and `daemon` takes `--json`; `prwalk <command> --help` has the details. `docs/commands.md` has a one-line description of each.
 
 ## Releases
 
