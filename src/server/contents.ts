@@ -126,11 +126,47 @@ function githubReader(
       ],
       env,
     );
-    if (result.ok) return result.stdout;
+    if (result.ok) {
+      if (isAboutNotAFile(path, result.stdout)) throw missing(path, side);
+      return result.stdout;
+    }
     if (result.tooLarge) throw tooLarge(path);
     if (/HTTP 404/.test(result.stderr)) throw missing(path, side);
     throw new ContentError(`Could not read ${path} on the ${side} side: ${result.stderr}`, 502);
   };
+}
+
+/**
+ * Whether GitHub answered JSON about a folder (the listing of what is in it) or a submodule
+ * instead of a file's bytes, as it does even when asked for the raw file. Only JSON that names
+ * `path` itself, or what is under it, counts, so a JSON file in the repository is still read.
+ */
+function isAboutNotAFile(path: string, bytes: Buffer): boolean {
+  const first = bytes.find(
+    (byte) => byte !== 0x20 && byte !== 0x0a && byte !== 0x0d && byte !== 0x09,
+  );
+  if (first !== 0x5b && first !== 0x7b) return false; // [ or {
+  let body: unknown;
+  try {
+    body = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    return false;
+  }
+  const entry = (value: unknown) =>
+    typeof value === 'object' && value !== null
+      ? (value as { path?: unknown; type?: unknown })
+      : {};
+  if (Array.isArray(body)) {
+    return (
+      body.length > 0 &&
+      body.every((item) => {
+        const child = entry(item).path;
+        return typeof child === 'string' && child.startsWith(`${path}/`);
+      })
+    );
+  }
+  const about = entry(body);
+  return about.path === path && about.type !== 'file';
 }
 
 function localReader(

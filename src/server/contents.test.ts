@@ -146,15 +146,23 @@ describe('reading files of a GitHub PR', () => {
       createContentReader(github, { inDiff: notInDiff, env: missing.env }).read('x.ts', 'new'),
     ).rejects.toThrow('x.ts does not exist on the new side.');
 
+    // For a folder or a submodule GitHub answers JSON about it, even when asked for the raw file.
+    const notFiles = fakeGh(
+      `case "$*" in *contents/src?*) echo '[{"name":"a.ts","path":"src/a.ts","type":"file"}]';; *) echo '{"type":"submodule","path":"lib","submodule_git_url":"x"}';; esac`,
+    );
+    const reader = createContentReader(github, { inDiff: notInDiff, env: notFiles.env });
+    await expect(reader.read('src', 'new')).rejects.toThrow('src does not exist on the new side.');
+    await expect(reader.read('lib', 'new')).rejects.toThrow('lib does not exist on the new side.');
+
     // Fails once, then answers: the failure is not kept.
     const failing = fakeGh(
       `[ -f "$0.ok" ] && { printf 'x\\n'; exit 0; }; touch "$0.ok"; echo "error connecting to api.github.com" >&2; exit 1`,
     );
-    const reader = createContentReader(github, { inDiff: notInDiff, env: failing.env });
-    await expect(reader.read('x.ts', 'new')).rejects.toThrow(
+    const retrying = createContentReader(github, { inDiff: notInDiff, env: failing.env });
+    await expect(retrying.read('x.ts', 'new')).rejects.toThrow(
       'Could not read x.ts on the new side: error connecting to api.github.com',
     );
-    expect(await reader.read('x.ts', 'new')).toBe('x\n');
+    expect(await retrying.read('x.ts', 'new')).toBe('x\n');
     expect(failing.calls()).toHaveLength(2);
   });
 
