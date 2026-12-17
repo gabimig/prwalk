@@ -13,11 +13,16 @@ import type {
   WalkthroughLink,
 } from '../../src/shared/protocol.js';
 import type { Script } from '../../src/shared/script.js';
-import type { SessionMeta, SessionView } from '../../src/shared/session.js';
+import type { SessionMeta, SessionReply } from '../../src/shared/session.js';
+
+/** Reads a whole file of the walkthrough on one side, once: later calls get the same text. */
+export type ReadFile = (path: string, side: 'new' | 'old') => Promise<string>;
 
 export type LoadedSession = {
   meta: SessionMeta;
   files: { file: DiffFile; metadata: FileDiffMetadata }[];
+  /** Only when the daemon can read whole files (not for a patch file). */
+  readFile?: ReadFile;
 };
 
 /** 'closed': the walkthrough is not open (any more); 'list': the page of the list, no walkthrough. */
@@ -255,9 +260,30 @@ async function fetchSession(id: string): Promise<SessionState> {
   const reply = await fetch(`${api}/session`);
   if (reply.status === 404) return { status: 'closed' };
   if (!reply.ok) throw new Error(`The daemon answered ${reply.status} for the session.`);
-  const view = (await reply.json()) as SessionView;
+  const view = (await reply.json()) as SessionReply;
   const diff = await fetch(`${api}/diff`);
   if (diff.status === 404) return { status: 'closed' };
   if (!diff.ok) throw new Error(`The daemon answered ${diff.status} for the diff.`);
-  return { status: 'ready', session: { meta: view.meta, files: parseDiff(await diff.text()) } };
+  const session: LoadedSession = { meta: view.meta, files: parseDiff(await diff.text()) };
+  if (view.contents === true) session.readFile = fileReader(api);
+  return { status: 'ready', session };
+}
+
+/** Reads whole files from the daemon, each side of each file once for this session. */
+function fileReader(api: string): ReadFile {
+  const read = new Map<string, Promise<string>>();
+  return (path, side) => {
+    const key = `${side}:${path}`;
+    let text = read.get(key);
+    if (text === undefined) {
+      text = fetch(`${api}/file?${new URLSearchParams({ path, side })}`).then(async (reply) => {
+        if (reply.ok) return reply.text();
+        const body = (await reply.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error ?? `The daemon answered ${reply.status} for ${path}.`);
+      });
+      text.catch(() => read.delete(key));
+      read.set(key, text);
+    }
+    return text;
+  };
 }

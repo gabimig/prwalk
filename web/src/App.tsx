@@ -9,7 +9,7 @@ import {
   walkthroughOf,
 } from './connection.js';
 import { FileTree, TreeToggle, useTreeOpen } from './FileTree.js';
-import { FileView } from './FileView.js';
+import { FileView, RepoFileView } from './FileView.js';
 import { TEXTS, type Texts, TextsContext, uiLanguage, useTexts, voiceLabels } from './i18n.js';
 import { hasInteracted } from './interaction.js';
 import { Player } from './Player.js';
@@ -126,6 +126,16 @@ export function App() {
                 metadata={shown.metadata}
                 focus={shownFocus ?? undefined}
                 label={openedPath === null && answerFocus !== undefined ? t.answer : undefined}
+                readFile={loaded?.readFile}
+              />
+            ) : shownFocus && loaded?.readFile ? (
+              // A file the diff does not touch.
+              <RepoFileView
+                key={shownFocus.file}
+                path={shownFocus.file}
+                readFile={loaded.readFile}
+                focus={shownFocus}
+                label={answerFocus !== undefined ? t.answer : undefined}
               />
             ) : loaded ? (
               <p className="notice">{t.pickFile}</p>
