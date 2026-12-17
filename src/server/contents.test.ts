@@ -146,10 +146,16 @@ describe('reading files of a GitHub PR', () => {
       createContentReader(github, { inDiff: notInDiff, env: missing.env }).read('x.ts', 'new'),
     ).rejects.toThrow('x.ts does not exist on the new side.');
 
-    const failing = fakeGh(`echo "error connecting to api.github.com" >&2; exit 1`);
-    await expect(
-      createContentReader(github, { inDiff: notInDiff, env: failing.env }).read('x.ts', 'new'),
-    ).rejects.toThrow('Could not read x.ts on the new side: error connecting to api.github.com');
+    // Fails once, then answers: the failure is not kept.
+    const failing = fakeGh(
+      `[ -f "$0.ok" ] && { printf 'x\\n'; exit 0; }; touch "$0.ok"; echo "error connecting to api.github.com" >&2; exit 1`,
+    );
+    const reader = createContentReader(github, { inDiff: notInDiff, env: failing.env });
+    await expect(reader.read('x.ts', 'new')).rejects.toThrow(
+      'Could not read x.ts on the new side: error connecting to api.github.com',
+    );
+    expect(await reader.read('x.ts', 'new')).toBe('x\n');
+    expect(failing.calls()).toHaveLength(2);
   });
 
   it('reads no old side when GitHub does not say where the PR branched from', async () => {
