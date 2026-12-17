@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, repo, tempDir } from '../../test/git-repo.js';
@@ -88,8 +88,29 @@ describe('reading local files', () => {
     await expect(reader.read('big.txt', 'new')).rejects.toThrow(
       'big.txt is larger than 1 MiB: it cannot be shown.',
     );
+    git(dir, 'commit', '-qm', 'big');
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+    const committed = createContentReader({ ...contents, base: head }, { inDiff: notInDiff });
+    await expect(committed.read('big.txt', 'old')).rejects.toThrow(
+      'big.txt is larger than 1 MiB: it cannot be shown.',
+    );
     await expect(reader.read('logo.png', 'new')).rejects.toThrow(
       'logo.png is a binary file: it has no lines to show.',
+    );
+  });
+});
+
+describe('a local repository that is gone', () => {
+  it('says the file cannot be read, on either side', async () => {
+    const { dir, contents } = localRepo();
+    rmSync(dir, { recursive: true });
+    const reader = createContentReader(contents, { inDiff: notInDiff });
+
+    await expect(reader.read('a.txt', 'new')).rejects.toThrow(
+      `Could not read a.txt on the new side: the repository ${dir} is not there any more.`,
+    );
+    await expect(reader.read('a.txt', 'old')).rejects.toThrow(
+      /^Could not read a\.txt on the old side: fatal: cannot change to/,
     );
   });
 });

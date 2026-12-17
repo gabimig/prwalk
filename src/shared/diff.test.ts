@@ -181,7 +181,7 @@ describe('focus outside a hunk', () => {
       'Lines 10-20 of src/limit.ts go past its end: it has 16 lines on the new side.',
     );
     expect(checkFocus(index, { file: 'src/other.ts', lines: [1, 2] }, lengths)).toBe(
-      '"src/other.ts" is not in the diff. Files in the diff: logo.png, src/added.ts, src/limit.ts, src/old.ts, src/renamed.ts It cannot be read.',
+      '"src/other.ts" is not in the diff. Files in the diff: logo.png, src/added.ts, src/limit.ts, src/old.ts, src/renamed.ts. It cannot be read.',
     );
   });
 });

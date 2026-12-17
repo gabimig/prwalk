@@ -166,7 +166,7 @@ export function checkFocus(
   const needed = contentsNeeded(index, focus);
   const length = needed && lengths(needed.path, needed.side);
   if (needed === undefined || length === undefined) return problem;
-  if (typeof length === 'string') return `${problem} ${length}`;
+  if (typeof length === 'string') return `${problem}${problem.endsWith('.') ? '' : '.'} ${length}`;
   const [start, end] = focus.lines;
   if (end <= length) return undefined;
   return `Lines ${start}-${end} of ${focus.file} go past its end: it has ${length} lines on the ${needed.side} side.`;

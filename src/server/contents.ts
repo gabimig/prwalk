@@ -146,7 +146,12 @@ function localReader(
       if (/does not exist|but not in|bad file/.test(result.stderr)) throw missing(path, side);
       throw new ContentError(`Could not read ${path} on the old side: ${result.stderr}`, 502);
     }
-    const realRoot = await realpath(root);
+    const realRoot = await realpath(root).catch(() => {
+      throw new ContentError(
+        `Could not read ${path} on the new side: the repository ${root} is not there any more.`,
+        502,
+      );
+    });
     let real: string;
     try {
       real = await realpath(join(realRoot, path));

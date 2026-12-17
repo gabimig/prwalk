@@ -240,6 +240,10 @@ describe('code beyond the diff', () => {
         error: 'Lines 15-25 of f.txt go past its end: it has 20 lines on the new side.',
       }),
     });
+    expect(JSON.parse((await postFocus(running, { file: 'b.txt', lines: [1, 1] })).body)).toEqual({
+      error:
+        '"b.txt" is not in the diff. Files in the diff: f.txt. b.txt does not exist on the new side.',
+    });
     const onPatch = await call(running, 'POST', '/api/w/sample/focus', {
       body: JSON.stringify({ focus: { file: 'src/limit.ts', lines: [7, 9] } }),
       token: TOKEN,
