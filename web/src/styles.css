@@ -859,7 +859,14 @@ footer {
   justify-content: center;
   min-width: 0;
 }
+.subtitle-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .who {
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
   color: var(--fg-muted);
   display: flex;
@@ -891,8 +898,29 @@ footer {
 .log p.now {
   color: var(--fg);
 }
-.player.paused .log {
+.player.expanded .log {
   max-height: 40vh;
+}
+/* Expands the history to its tall size and back; pausing alone never resizes it. */
+.history-toggle {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-muted);
+  padding: 0;
+}
+.history-toggle:hover {
+  background: var(--tree-hover);
+  color: var(--fg);
+}
+.history-toggle svg {
+  width: 14px;
+  height: 14px;
 }
 .player.paused .log p {
   color: var(--fg);
@@ -973,6 +1001,7 @@ kbd {
 
 .step:focus-visible,
 .transport button:focus-visible,
+.history-toggle:focus-visible,
 .overlay button:focus-visible,
 .log:focus-visible,
 .log .replay:focus-visible {
