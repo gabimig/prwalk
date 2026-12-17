@@ -148,7 +148,8 @@ export function validateScript(input: unknown): ValidationResult {
   };
 }
 
-function isRepoPath(value: string): boolean {
+/** A path from the root of the repository: no leading or trailing "/", no "." or ".." segment. */
+export function isRepoPath(value: string): boolean {
   return (
     !value.includes('\\') &&
     value
