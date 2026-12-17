@@ -447,6 +447,55 @@ export async function diffCommand(
   print(options, { ...file, hunks }, formatFileLines(file, hunks));
 }
 
+/** `prwalk file <path> [--lines <a-b>] [--side old]` */
+export async function fileCommand(
+  path: string,
+  options: JsonOption & SessionOption & { lines?: string; side?: string },
+): Promise<void> {
+  const side = options.side ?? 'new';
+  if (side !== 'new' && side !== 'old') {
+    throw new UserError(`--side must be new or old, got "${options.side}".`);
+  }
+  const asked = options.lines === undefined ? undefined : parseLines(options.lines);
+  const selected = await selectWalkthrough(options);
+  const query = new URLSearchParams({ path, side });
+  const reply = await callDaemon(selected.daemon, 'GET', `${selected.api}/file?${query}`);
+  if (reply.status === 404) throw new UserError(NO_SESSION);
+  if (reply.status === 409 || reply.status === 422 || reply.status === 502) {
+    throw new UserError(String((reply.body as { error: unknown }).error));
+  }
+  if (reply.status !== 200) throw unexpectedReply(reply);
+  const text = String(reply.body);
+  const all = text === '' ? [] : text.replace(/\n$/, '').split('\n');
+  const total = all.length;
+  const [start, end] = asked ?? [1, total];
+  if (start > total) {
+    throw new UserError(
+      `${path} has ${plural(total, 'line')} on the ${side} side: --lines ${start}-${end} starts past its end.`,
+    );
+  }
+  const last = Math.min(end, total);
+  const lines = all
+    .slice(start - 1, last)
+    .map((line, offset) => ({ number: start + offset, text: line }));
+  const width = String(last).length;
+  const head =
+    asked === undefined
+      ? `${path} (${side} side, ${plural(total, 'line')})`
+      : `${path} (${side} side, lines ${start}-${last} of ${total})`;
+  print(
+    options,
+    { path, side, total, lines },
+    [
+      head,
+      ...lines.map(({ number, text: line }) => {
+        const prefix = String(number).padStart(width);
+        return line === '' ? prefix : `${prefix} ${line}`;
+      }),
+    ].join('\n'),
+  );
+}
+
 /** The line `prwalk status` adds when the voice is failing, or undefined. */
 export function voiceFailureLine(reply: VoiceReply): string | undefined {
   if (reply.failure === null) return undefined;

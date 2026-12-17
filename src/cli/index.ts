@@ -8,6 +8,7 @@ import { replaceCommand, sayCommand, transportCommand, waitCommand } from './liv
 import {
   closeCommand,
   diffCommand,
+  fileCommand,
   focusCommand,
   listCommand,
   openCommand,
@@ -117,6 +118,22 @@ program
   .option(SESSION_FLAG, SESSION_HELP)
   .option('--json', 'print the result as JSON')
   .action(action(diffCommand));
+
+program
+  .command('file')
+  .description(
+    'Print a whole file of the walkthrough with line numbers, even one the diff does not touch.',
+  )
+  .argument('<path>', 'a file of the repository, from its root')
+  .option('--lines <range>', 'print only these lines, like 12-40')
+  .option('--side <side>', 'new (default: the PR head or the working tree) or old (the base)')
+  .option(SESSION_FLAG, SESSION_HELP)
+  .option('--json', 'print the result as JSON')
+  .addHelpText(
+    'after',
+    '\nThe line numbers are the ones prwalk focus and say --lines take. Not for a walkthrough opened\nwith --patch: it has only the lines of the diff.',
+  )
+  .action(action(fileCommand));
 
 program
   .command('focus')

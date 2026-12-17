@@ -188,6 +188,26 @@ describe('prwalk daemon lifecycle', processTests, () => {
     );
   });
 
+  it('prints a file of the walkthrough with its line numbers, whole or a range of it', () => {
+    const cwd = featureRepo();
+    const home = newHome();
+    prwalk(['open'], { cwd, home });
+
+    expect(prwalk(['file', 'a.txt', '--lines', '2-5'], { home })).toEqual({
+      code: 0,
+      stdout: 'a.txt (new side, lines 2-2 of 2)\n2 two\n',
+      stderr: '',
+    });
+    expect(prwalk(['file', 'a.txt', '--side', 'old'], { home }).stdout).toBe(
+      'a.txt (old side, 1 line)\n1 one\n',
+    );
+    expect(prwalk(['file', 'nope.txt'], { home })).toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'nope.txt does not exist on the new side.\n',
+    });
+  });
+
   it('reports a daemon that cannot start because its port is taken', async () => {
     blocker = createServer();
     await new Promise<void>((resolve) => blocker?.listen(0, '127.0.0.1', resolve));
