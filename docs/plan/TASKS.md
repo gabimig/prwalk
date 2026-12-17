@@ -69,3 +69,4 @@ Deja el repositorio listo para trabajar y fija el contrato que usan todas las de
 
 - **Entrega:** licencia, README pensado para que un agente instale prwalk a partir de la URL del repositorio, versión 0.1.0 publicada e instalable con un comando, repositorio público.
 - **Cómo se comprueba:** en una sesión nueva, "instala esto: <URL>" deja `prwalk` y la skill funcionando sin más ayuda.
+| 17 | `[~]` | Código alrededor de un cambio y ficheros fuera del diff | [plan](tareas/17-plan-codigo-alrededor.md) | https://github.com/gabimig/prwalk/pull/17 |
