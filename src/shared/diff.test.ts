@@ -1,6 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildDiffIndex, checkFocus, type DiffFile, fileDiffLines } from './diff.js';
+import {
+  buildDiffIndex,
+  checkFocus,
+  completeDiff,
+  contentsNeeded,
+  type DiffFile,
+  diffLines,
+  expansionsFor,
+  fileDiffLines,
+  parseDiff,
+} from './diff.js';
 
 const patch = readFileSync(new URL('../../test/fixtures/sample.diff', import.meta.url), 'utf8');
 const index = buildDiffIndex(patch);
@@ -119,5 +129,109 @@ describe('checkFocus', () => {
     expect(checkFocus(index, { file: 'logo.png', lines: [1, 1] })).toBe(
       'logo.png is a binary file: it has no lines to focus on.',
     );
+  });
+});
+
+/** src/limit.ts of sample.diff, whole, on each side. */
+const LIMIT_TAIL = [
+  'b = 2',
+  'c = 3',
+  'd = 4',
+  'e = 5',
+  'f = 6',
+  'g = 7',
+  'h = 8',
+  'i = 9',
+  'j = 10',
+]
+  .map((assignment) => `export const ${assignment};`)
+  .join('\n');
+const LIMIT_OLD = `export function limit(n: number) {\n  return n;\n}\n\nexport const a = 1;\n${LIMIT_TAIL}\nexport const k = 11;\n`;
+const LIMIT_NEW = `export function limit(n: number, max = 10) {\n  return Math.min(n, max);\n}\n\nexport const a = 1;\n${LIMIT_TAIL}\nexport const k = 12;\nexport const l = 13;\n`;
+
+describe('focus outside a hunk', () => {
+  it('says which side of which file has to be read: none inside a hunk or where reading cannot help', () => {
+    expect(contentsNeeded(index, { file: 'src/limit.ts', lines: [13, 16] })).toBeUndefined();
+    expect(contentsNeeded(index, { file: 'src/limit.ts', lines: [4, 13] })).toEqual({
+      path: 'src/limit.ts',
+      side: 'new',
+    });
+    // The old side of a renamed file is read under its old path.
+    expect(contentsNeeded(index, { file: 'src/renamed.ts', side: 'old', lines: [1, 2] })).toEqual({
+      path: 'src/name.ts',
+      side: 'old',
+    });
+    expect(contentsNeeded(index, { file: 'src/other.ts', lines: [1, 2] })).toEqual({
+      path: 'src/other.ts',
+      side: 'new',
+    });
+    expect(
+      contentsNeeded(index, { file: 'src/other.ts', side: 'old', lines: [1, 2] }),
+    ).toBeUndefined();
+    expect(contentsNeeded(index, { file: 'logo.png', lines: [1, 1] })).toBeUndefined();
+    expect(contentsNeeded(index, { file: 'src/added.ts', lines: [3, 4] })).toBeUndefined();
+  });
+
+  it('with the files read, accepts a range that fits and says how long the file is or why it cannot be read', () => {
+    const lengths = (path: string) =>
+      path === 'src/limit.ts' ? 16 : path === 'src/other.ts' ? 'It cannot be read.' : undefined;
+
+    expect(checkFocus(index, { file: 'src/limit.ts', lines: [4, 13] }, lengths)).toBeUndefined();
+    expect(checkFocus(index, { file: 'src/limit.ts', lines: [10, 20] }, lengths)).toBe(
+      'Lines 10-20 of src/limit.ts go past its end: it has 16 lines on the new side.',
+    );
+    expect(checkFocus(index, { file: 'src/other.ts', lines: [1, 2] }, lengths)).toBe(
+      '"src/other.ts" is not in the diff. Files in the diff: logo.png, src/added.ts, src/limit.ts, src/old.ts, src/renamed.ts It cannot be read.',
+    );
+  });
+});
+
+describe('completeDiff', () => {
+  const partial = () => {
+    const found = parseDiff(patch).find(({ file }) => file.path === 'src/limit.ts');
+    if (found === undefined) throw new Error('fixture changed');
+    return found.metadata;
+  };
+
+  it('keeps the hunks and the line numbers of the patch, with the whole files behind them', () => {
+    const metadata = partial();
+    const full = completeDiff(metadata, { old: LIMIT_OLD, new: LIMIT_NEW });
+
+    expect(full.isPartial).toBe(false);
+    expect(full.additionLines).toHaveLength(16);
+    const ranges = (hunks: typeof metadata.hunks) =>
+      hunks.map((hunk) => [
+        hunk.deletionStart,
+        hunk.deletionCount,
+        hunk.additionStart,
+        hunk.additionCount,
+      ]);
+    expect(ranges(full.hunks)).toEqual(ranges(metadata.hunks));
+    expect(diffLines(full)).toEqual(diffLines(metadata));
+  });
+
+  it('refuses files that do not match the patch', () => {
+    expect(() =>
+      completeDiff(partial(), { old: LIMIT_OLD, new: LIMIT_NEW.replace('a = 1', 'a = 2') }),
+    ).toThrow('src/limit.ts has changed since the diff was taken');
+  });
+});
+
+describe('expansionsFor', () => {
+  // src/limit.ts on the new side: hunks at 1-5 and 12-16, here in a file of 30 lines.
+  const hunks = file('src/limit.ts')?.hunks ?? [];
+
+  it('opens the gaps a range crosses from the hunk it touches, and no more', () => {
+    expect(expansionsFor(hunks, 'new', [4, 13], 30)).toEqual([
+      { hunk: 1, direction: 'down', lines: 6 },
+    ]);
+    expect(expansionsFor(hunks, 'new', [3, 7], 30)).toEqual([
+      { hunk: 1, direction: 'up', lines: 2 },
+    ]);
+    // Past the last hunk, from it down to the end of the range.
+    expect(expansionsFor(hunks, 'new', [20, 22], 30)).toEqual([
+      { hunk: 2, direction: 'up', lines: 6 },
+    ]);
+    expect(expansionsFor(hunks, 'new', [13, 15], 30)).toEqual([]);
   });
 });

@@ -1,23 +1,25 @@
 import { checkScriptAgainstDiff } from './check-script.js';
-import type { DiffIndex } from './diff.js';
+import type { DiffIndex, FileLengths } from './diff.js';
 import type { PlaybackState } from './playback.js';
 import { type Script, type ValidationResult, validateScript } from './script.js';
 
 /**
  * `prwalk replace`: the script with its steps from index `from` on replaced by `steps` (not
  * validated yet, in the format of a script's `steps`). The whole result is validated and checked
- * against the diff; on any error nothing changes and every error is returned.
+ * against the diff (and the files read, `lengths`); on any error nothing changes and every error
+ * is returned.
  */
 export function replaceSteps(
   script: Script,
   from: number,
   steps: unknown,
   index: DiffIndex,
+  lengths?: FileLengths,
 ): ValidationResult {
   const merged = Array.isArray(steps) ? [...script.steps.slice(0, from), ...steps] : steps;
   const result = validateScript({ ...script, steps: merged });
   if (!result.ok) return result;
-  const errors = checkScriptAgainstDiff(result.script, index);
+  const errors = checkScriptAgainstDiff(result.script, index, lengths);
   return errors.length > 0 ? { ok: false, errors } : result;
 }
 
