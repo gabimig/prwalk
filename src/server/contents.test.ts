@@ -62,6 +62,13 @@ describe('reading local files', () => {
     for (const path of ['../secret.txt', 'link.txt', '.env', '.git/config']) {
       await expect(reader.read(path, 'new'), path).rejects.toThrow(/cannot be shown/);
     }
+
+    writeFileSync(join(dir, 'added.txt'), 'added\n');
+    await expect(reader.read('added.txt', 'new')).rejects.toThrow(/cannot be shown/);
+    const inDiff = (path: string) => path === 'added.txt';
+    expect(await createContentReader(contents, { inDiff }).read('added.txt', 'new')).toBe(
+      'added\n',
+    );
   });
 
   it('says when a file does not exist on a side', async () => {
