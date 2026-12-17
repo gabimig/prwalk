@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type Contents, contentsSchema } from '../../shared/session.js';
 import { UserError } from '../errors.js';
 import { type DiffSource, type RunOptions, requireChanges, runCommand } from './exec.js';
 
@@ -11,6 +12,40 @@ const prViewSchema = z.object({
   headRefName: z.string(),
   baseRefName: z.string(),
 });
+
+const prCommitsSchema = z.object({
+  url: z.string(),
+  headRefOid: z.string(),
+  baseRefOid: z.string(),
+});
+
+/**
+ * Where the daemon reads the whole files of a PR from: its repository and the commits of its
+ * base and head now, so they match the diff just taken.
+ */
+export async function githubContents(pr: string, options: RunOptions = {}): Promise<Contents> {
+  const output = await runCommand(
+    'gh',
+    ['pr', 'view', pr, '--json', 'url,headRefOid,baseRefOid'],
+    options,
+    HINT,
+  );
+  try {
+    const view = prCommitsSchema.parse(JSON.parse(output));
+    const url = new URL(view.url);
+    const [owner, name] = url.pathname.split('/').filter(Boolean);
+    return contentsSchema.parse({
+      kind: 'github',
+      host: url.host,
+      repo: `${owner}/${name}`,
+      base: view.baseRefOid,
+      head: view.headRefOid,
+    });
+  } catch (error) {
+    const reason = error instanceof z.ZodError ? z.prettifyError(error) : String(error);
+    throw new UserError(`gh pr view returned unexpected output: ${reason}`);
+  }
+}
 
 /**
  * A GitHub pull request through `gh`. A PR number is resolved against the repository in the

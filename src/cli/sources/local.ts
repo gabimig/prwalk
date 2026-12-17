@@ -42,6 +42,7 @@ export async function localSource(
     meta: { kind: 'local', title: headRef, headRef, baseRef },
     key: `${root}\n${baseRef}\n${headRef}`,
     patch,
+    contents: { kind: 'local', root, base: forkPoint },
   });
 }
 

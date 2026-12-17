@@ -37,7 +37,7 @@ import {
   selectWalkthrough,
   viewerUrl,
 } from './session-select.js';
-import { githubSource } from './sources/github.js';
+import { githubContents, githubSource } from './sources/github.js';
 import { localSource } from './sources/local.js';
 import { patchSource } from './sources/patch.js';
 import { readScriptInput } from './validate.js';
@@ -78,7 +78,7 @@ export async function openCommand(
       ? await patchSource(options.patch, options.title)
       : pr === undefined
         ? await localSource(options.base === undefined ? {} : { base: options.base })
-        : await githubSource(pr);
+        : { ...(await githubSource(pr)), contents: await githubContents(pr) };
   const daemon = await ensureDaemon(prwalkHome(), port);
   if (options.port !== undefined && port !== 0 && daemon.state.port !== port) {
     process.stderr.write(

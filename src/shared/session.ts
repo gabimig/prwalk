@@ -15,6 +15,29 @@ export const sessionMetaSchema = z.strictObject({
 
 export type SessionMeta = z.infer<typeof sessionMetaSchema>;
 
+const commit = z
+  .string()
+  .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/, { error: 'must be a full commit id' });
+
+/**
+ * Where the daemon reads whole files of a walkthrough from, when it has to show more than the
+ * diff: a PR's repository on GitHub (its host, `owner/name`, and the commits of its base branch
+ * and head when it was opened), or a local repository (its folder, and the commit local changes
+ * are compared against; the new side is the working tree). A patch file has none.
+ */
+export const contentsSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('github'),
+    host: z.string().regex(/^[a-z0-9.-]+(:\d+)?$/i),
+    repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+    base: commit,
+    head: commit,
+  }),
+  z.strictObject({ kind: z.literal('local'), root: z.string().min(1), base: commit }),
+]);
+
+export type Contents = z.infer<typeof contentsSchema>;
+
 /**
  * What the CLI hands the daemon to open a walkthrough: `POST /api/w`. `key` names the origin
  * (the PR's URL; the repository, base and branch of local changes; the patch file's path): an
@@ -24,6 +47,7 @@ export const sessionInputSchema = z.strictObject({
   meta: sessionMetaSchema,
   key: z.string().min(1),
   patch: z.string(),
+  contents: contentsSchema.optional(),
 });
 
 export type SessionInput = z.infer<typeof sessionInputSchema>;
