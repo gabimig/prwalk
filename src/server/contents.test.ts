@@ -159,13 +159,17 @@ describe('reading files of a GitHub PR', () => {
   });
 
   it('reads no old side when GitHub does not say where the PR branched from', async () => {
-    const failing = fakeGh(`echo "gh: Bad credentials (HTTP 401)" >&2; exit 1`);
-    await expect(
-      createContentReader(github, { inDiff: notInDiff, env: failing.env }).read('x.ts', 'old'),
-    ).rejects.toThrow(
+    // Fails once, then answers: the next read asks again.
+    const failing = fakeGh(
+      `[ -f "$0.ok" ] || { touch "$0.ok"; echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; }; case "$*" in *compare*) echo "${MERGE_BASE}";; *) printf 'old\\n';; esac`,
+    );
+    const reader = createContentReader(github, { inDiff: notInDiff, env: failing.env });
+    await expect(reader.read('x.ts', 'old')).rejects.toThrow(
       'Could not find where the PR branched from, to read x.ts on the old side: gh: Bad credentials (HTTP 401)',
     );
     expect(failing.calls()).toHaveLength(1);
+    expect(await reader.read('x.ts', 'old')).toBe('old\n');
+    expect(failing.calls()).toHaveLength(3);
 
     const empty = fakeGh('echo null');
     await expect(
