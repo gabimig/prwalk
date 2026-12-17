@@ -20,6 +20,7 @@ Cada tarea es una rama, una PR en borrador y un entregable que se puede comproba
 | 12 | `[x]` | Aviso de versión nueva y `prwalk update` | [plan](tareas/12-plan-aviso-de-version-nueva.md) | https://github.com/gabimig/prwalk/pull/4 |
 | 13 | `[x]` | Repetir desde una frase del historial | — | https://github.com/gabimig/prwalk/pull/10 |
 | 14 | `[~]` | Varios recorridos a la vez | [plan](tareas/14-plan-varios-recorridos.md) | https://github.com/gabimig/prwalk/pull/11 |
+| 17 | `[~]` | Código alrededor de un cambio y ficheros fuera del diff | [plan](tareas/17-plan-codigo-alrededor.md) | https://github.com/gabimig/prwalk/pull/17 |
 
 ## 01 · Esqueleto y contrato
 
@@ -69,4 +70,3 @@ Deja el repositorio listo para trabajar y fija el contrato que usan todas las de
 
 - **Entrega:** licencia, README pensado para que un agente instale prwalk a partir de la URL del repositorio, versión 0.1.0 publicada e instalable con un comando, repositorio público.
 - **Cómo se comprueba:** en una sesión nueva, "instala esto: <URL>" deja `prwalk` y la skill funcionando sin más ayuda.
-| 17 | `[~]` | Código alrededor de un cambio y ficheros fuera del diff | [plan](tareas/17-plan-codigo-alrededor.md) | https://github.com/gabimig/prwalk/pull/17 |
