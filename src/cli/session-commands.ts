@@ -37,7 +37,7 @@ import {
   selectWalkthrough,
   viewerUrl,
 } from './session-select.js';
-import { githubSource } from './sources/github.js';
+import { githubContents, githubSource } from './sources/github.js';
 import { localSource } from './sources/local.js';
 import { patchSource } from './sources/patch.js';
 import { readScriptInput } from './validate.js';
@@ -78,7 +78,7 @@ export async function openCommand(
       ? await patchSource(options.patch, options.title)
       : pr === undefined
         ? await localSource(options.base === undefined ? {} : { base: options.base })
-        : await githubSource(pr);
+        : { ...(await githubSource(pr)), contents: await githubContents(pr) };
   const daemon = await ensureDaemon(prwalkHome(), port);
   if (options.port !== undefined && port !== 0 && daemon.state.port !== port) {
     process.stderr.write(
@@ -445,6 +445,55 @@ export async function diffCommand(
     throw new UserError(`"${options.file}" is not in the diff. Files in the diff:\n${paths}`);
   }
   print(options, { ...file, hunks }, formatFileLines(file, hunks));
+}
+
+/** `prwalk file <path> [--lines <a-b>] [--side old]` */
+export async function fileCommand(
+  path: string,
+  options: JsonOption & SessionOption & { lines?: string; side?: string },
+): Promise<void> {
+  const side = options.side ?? 'new';
+  if (side !== 'new' && side !== 'old') {
+    throw new UserError(`--side must be new or old, got "${options.side}".`);
+  }
+  const asked = options.lines === undefined ? undefined : parseLines(options.lines);
+  const selected = await selectWalkthrough(options);
+  const query = new URLSearchParams({ path, side });
+  const reply = await callDaemon(selected.daemon, 'GET', `${selected.api}/file?${query}`);
+  if (reply.status === 404) throw new UserError(NO_SESSION);
+  if (reply.status === 409 || reply.status === 422 || reply.status === 502) {
+    throw new UserError(String((reply.body as { error: unknown }).error));
+  }
+  if (reply.status !== 200) throw unexpectedReply(reply);
+  const text = String(reply.body);
+  const all = text === '' ? [] : text.replace(/\n$/, '').split('\n');
+  const total = all.length;
+  const [start, end] = asked ?? [1, total];
+  if (start > total) {
+    throw new UserError(
+      `${path} has ${plural(total, 'line')} on the ${side} side: --lines ${start}-${end} starts past its end.`,
+    );
+  }
+  const last = Math.min(end, total);
+  const lines = all
+    .slice(start - 1, last)
+    .map((line, offset) => ({ number: start + offset, text: line }));
+  const width = String(last).length;
+  const head =
+    asked === undefined
+      ? `${path} (${side} side, ${plural(total, 'line')})`
+      : `${path} (${side} side, lines ${start}-${last} of ${total})`;
+  print(
+    options,
+    { path, side, total, lines },
+    [
+      head,
+      ...lines.map(({ number, text: line }) => {
+        const prefix = String(number).padStart(width);
+        return line === '' ? prefix : `${prefix} ${line}`;
+      }),
+    ].join('\n'),
+  );
 }
 
 /** The line `prwalk status` adds when the voice is failing, or undefined. */

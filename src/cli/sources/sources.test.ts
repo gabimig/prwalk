@@ -1,9 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, repo, tempDir } from '../../../test/git-repo.js';
 import { buildDiffIndex } from '../../shared/diff.js';
-import { githubSource } from './github.js';
+import { githubContents, githubSource } from './github.js';
 import { localSource } from './local.js';
 import { patchSource } from './patch.js';
 
@@ -54,6 +55,36 @@ describe('local source', () => {
     expect(buildDiffIndex(patch).files.map((file) => [file.path, file.additions])).toEqual([
       ['a.txt', 2],
     ]);
+  });
+});
+
+describe('where the files are read from', () => {
+  it('local changes: the repository and the fork point', async () => {
+    const dir = repo();
+    const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+    git(dir, 'checkout', '-qb', 'feature');
+    writeFileSync(join(dir, 'a.txt'), 'one\ntwo\n');
+
+    const { contents } = await localSource({}, { cwd: dir });
+
+    expect(contents).toEqual({ kind: 'local', root: realpathSync(dir), base });
+  });
+
+  it('a PR: its repository and the commits of its base and head, from gh pr view', async () => {
+    const head = 'a'.repeat(40);
+    const base = 'b'.repeat(40);
+    const gh = fakeGh(
+      `echo '{"url":"https://github.example.com/acme/app/pull/482","headRefOid":"${head}","baseRefOid":"${base}"}'`,
+    );
+
+    expect(await githubContents('482', { env: gh.env })).toEqual({
+      kind: 'github',
+      host: 'github.example.com',
+      repo: 'acme/app',
+      base,
+      head,
+    });
+    expect(gh.calls()).toEqual(['pr view 482 --json url,headRefOid,baseRefOid']);
   });
 });
 
@@ -132,5 +163,14 @@ describe('source failures', () => {
       /^gh pr view returned unexpected output: /,
     );
     expect(gh.calls()).toEqual(['pr view 482 --json number,title,url,headRefName,baseRefName']);
+  });
+
+  it('refuses commits from gh pr view that are not full commit ids', async () => {
+    const gh = fakeGh(
+      `echo '{"url":"https://github.com/acme/app/pull/482","headRefOid":"abc","baseRefOid":"def"}'`,
+    );
+    await expect(githubContents('482', { env: gh.env })).rejects.toThrow(
+      /^gh pr view returned unexpected output: .*must be a full commit id/s,
+    );
   });
 });

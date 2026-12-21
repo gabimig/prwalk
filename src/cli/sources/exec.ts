@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process';
-import type { SessionMeta } from '../../shared/session.js';
+import type { Contents, SessionMeta } from '../../shared/session.js';
 import { UserError } from '../errors.js';
 
-/** A diff and where it came from; `key` names the origin (see sessionInputSchema). */
-export type DiffSource = { meta: SessionMeta; key: string; patch: string };
+/**
+ * A diff and where it came from; `key` names the origin (see sessionInputSchema), `contents`
+ * where whole files can be read from.
+ */
+export type DiffSource = { meta: SessionMeta; key: string; patch: string; contents?: Contents };
 
 export type RunOptions = { cwd?: string; env?: NodeJS.ProcessEnv };
 

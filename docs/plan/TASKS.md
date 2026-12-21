@@ -20,6 +20,9 @@ Cada tarea es una rama, una PR en borrador y un entregable que se puede comproba
 | 12 | `[x]` | Aviso de versión nueva y `prwalk update` | [plan](tareas/12-plan-aviso-de-version-nueva.md) | https://github.com/gabimig/prwalk/pull/4 |
 | 13 | `[x]` | Repetir desde una frase del historial | — | https://github.com/gabimig/prwalk/pull/10 |
 | 14 | `[~]` | Varios recorridos a la vez | [plan](tareas/14-plan-varios-recorridos.md) | https://github.com/gabimig/prwalk/pull/11 |
+| 15 | `[x]` | Tarjetas al pasar el ratón por los botones de solo icono | — | https://github.com/gabimig/prwalk/pull/15 |
+| 16 | `[~]` | La caja de subtítulos no cambia de alto al pausar | — | https://github.com/gabimig/prwalk/pull/16 |
+| 17 | `[~]` | Código alrededor de un cambio y ficheros fuera del diff | [plan](tareas/17-plan-codigo-alrededor.md) | https://github.com/gabimig/prwalk/pull/17 |
 
 ## 01 · Esqueleto y contrato
 

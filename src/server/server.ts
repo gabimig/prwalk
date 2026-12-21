@@ -17,6 +17,7 @@ import {
   type WalkthroughLink,
 } from '../shared/protocol.js';
 import {
+  type Contents,
   describeSource,
   type SessionInput,
   sessionInputSchema,
@@ -24,6 +25,7 @@ import {
   walkthroughId,
 } from '../shared/session.js';
 import { loadAdapter, Synthesizer } from './adapter.js';
+import { type ContentReader, createContentReader, type ReaderOptions } from './contents.js';
 import { messageOf, readBody, send, sendJson } from './http.js';
 import type { VoiceConfig } from './state.js';
 import {
@@ -87,13 +89,15 @@ export type ServerOptions = {
   checkUpdate?: () => Promise<ViewerUpdate | undefined>;
   /** How many walkthroughs it holds at once (default: 8). */
   maxWalkthroughs?: number;
+  /** Makes the reader of a walkthrough's whole files (default: gh and git, see contents.ts). */
+  readContents?: (contents: Contents, options: ReaderOptions) => ContentReader;
 };
 
 export type RunningServer = { port: number; close(): Promise<void> };
 
 /**
- * The daemon's HTTP API and the viewers' WebSocket. Listens on 127.0.0.1 only and only stores
- * and serves: it never runs gh or git.
+ * The daemon's HTTP API and the viewers' WebSocket. Listens on 127.0.0.1 only and stores and
+ * serves; it only runs gh or git to read a walkthrough's whole files (see contents.ts).
  *
  * It holds up to `maxWalkthroughs` walkthroughs (see Walkthrough), each at `/w/<id>` with its
  * API under `/api/w/<id>/` and its WebSocket at `/ws/<id>`. The voice, the notice of a newer
@@ -112,6 +116,7 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
     answerTimeoutMs: options.answerTimeoutMs ?? DEFAULT_ANSWER_TIMEOUT_MS,
     viewerUrl: (id) => `http://127.0.0.1:${port}/w/${id}`,
     tick: () => ++clock,
+    readContents: options.readContents ?? createContentReader,
   };
   const links = (): WalkthroughLink[] => [...walkthroughs.values()].map((w) => w.link);
 
@@ -344,7 +349,12 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
         let session: Session;
         try {
           input = sessionInputSchema.parse(JSON.parse(body));
-          session = { meta: input.meta, patch: input.patch, index: buildDiffIndex(input.patch) };
+          session = {
+            meta: input.meta,
+            patch: input.patch,
+            index: buildDiffIndex(input.patch),
+            contents: input.contents,
+          };
         } catch (error) {
           return sendJson(res, 400, { error: `invalid session: ${messageOf(error)}` });
         }

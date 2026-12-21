@@ -65,6 +65,7 @@ const en = {
   paused: (step: number, sentence: number) => `Paused · step ${step}, sentence ${sentence}`,
   finished: 'Walkthrough finished',
   answer: 'Answer',
+  notChanged: 'Not changed in this PR',
   aside: (playing: boolean, step: number) =>
     `${playing ? 'Answer' : 'Answer paused'} · the walkthrough waits at step ${step}`,
   historyLabel: 'What has been said',
@@ -137,6 +138,7 @@ const es: Texts = {
   paused: (step, sentence) => `En pausa · paso ${step}, frase ${sentence}`,
   finished: 'Recorrido terminado',
   answer: 'Respuesta',
+  notChanged: 'Sin cambios en esta PR',
   aside: (playing, step) =>
     `${playing ? 'Respuesta' : 'Respuesta en pausa'} · el recorrido espera en el paso ${step}`,
   historyLabel: 'Lo dicho hasta ahora',
