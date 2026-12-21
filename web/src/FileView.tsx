@@ -86,8 +86,8 @@ export function FileView({ file, metadata, focus, note, label }: Props) {
     return () => cancelAnimationFrame(frame);
   }, [file.path, range, items]);
 
-  // When the view changes height (the history grows on pause and covers part of it), centre the
-  // range again so it stays in sight.
+  // When the view changes height (the person expands the history and it covers part of it),
+  // centre the range again so it stays in sight.
   useEffect(() => {
     const element = section.current;
     if (range === undefined || element === null) return;
