@@ -253,8 +253,8 @@ const MAX_FRAMES = 60;
 
 /**
  * Centres `range` in the view whenever it changes or the items are redrawn (a reconnect reloads
- * the diff), and again when the view changes height (the history grows on pause and covers part
- * of it). `prepare` runs first, every frame until it returns true: it opens up the lines the
+ * the diff), and again when the view changes height (the person expands the history and it covers
+ * part of it). `prepare` runs first, every frame until it returns true: it opens up the lines the
  * range needs once the item is on screen.
  */
 function useCentredRange(

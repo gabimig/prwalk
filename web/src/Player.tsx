@@ -243,8 +243,11 @@ export function Player({
     if (forced) setDismissed(state.step);
   };
 
+  // The whole history at a tall size, only while the person asks for it: pausing never resizes it.
+  const [expanded, setExpanded] = useState(false);
+
   return (
-    <div className={`player${playing ? '' : ' paused'}`}>
+    <div className={`player${playing ? '' : ' paused'}${expanded ? ' expanded' : ''}`}>
       {header(
         voice instanceof RemoteVoice ? (
           <SpeedPicker voice={voice} lang={script.lang} name={voiceName} />
@@ -304,18 +307,21 @@ export function Player({
         <div className="bar">
           <Transport playing={playing} onAction={dispatch} />
           <div className="subtitle">
-            <div className="who">
-              <span className="eq" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-              <span>{whoText(state, aside, script, t)}</span>
+            <div className="subtitle-head">
+              <div className="who">
+                <span className="eq" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span>{whoText(state, aside, script, t)}</span>
+              </div>
+              <HistoryToggle expanded={expanded} onToggle={() => setExpanded((open) => !open)} />
             </div>
             <History
               history={history}
               script={script}
-              paused={!playing}
+              expanded={expanded}
               answering={aside !== null}
               onReplay={replay}
             />
@@ -479,16 +485,51 @@ function Transport({
   );
 }
 
+/** Expands the history to a tall size, or brings it back to its usual height. */
+function HistoryToggle({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  const t = useTexts();
+  const label = expanded ? t.collapseHistory : t.expandHistory;
+  return (
+    <button
+      type="button"
+      className="history-toggle"
+      aria-label={label}
+      aria-expanded={expanded}
+      onClick={(event) => {
+        // Leave the keyboard to the shortcuts: Space must not click this button again.
+        if (event.detail > 0) event.currentTarget.blur();
+        onToggle();
+      }}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d={
+            expanded
+              ? 'M3.5 1.5 8 6l4.5-4.5M3.5 14.5 8 10l4.5 4.5'
+              : 'M3.5 5.5 8 1l4.5 4.5M3.5 10.5 8 15l4.5-4.5'
+          }
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <HoverCard text={label} />
+    </button>
+  );
+}
+
 function History({
   history,
   script,
-  paused,
+  expanded,
   answering,
   onReplay,
 }: {
   history: TranscriptBlock[];
   script: Script;
-  paused: boolean;
+  expanded: boolean;
   /** Whether the last answer is being said, rather than the last sentence. */
   answering: boolean;
   /** Plays again from line `line` of block `block`, a sentence of the script. */
@@ -496,12 +537,12 @@ function History({
 }) {
   const t = useTexts();
   const log = useRef<HTMLDivElement>(null);
-  // Keep the latest sentence in view, also when pausing changes the panel's height.
+  // Keep the latest sentence in view, also when expanding or collapsing changes the panel's height.
   // biome-ignore lint/correctness/useExhaustiveDependencies: both are triggers, not inputs.
   useEffect(() => {
     const element = log.current;
     if (element !== null) element.scrollTop = element.scrollHeight;
-  }, [history, paused]);
+  }, [history, expanded]);
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: the history scrolls, so the keyboard must reach it.
     <div className="log" ref={log} tabIndex={0} role="log" aria-label={t.historyLabel}>
